@@ -29,6 +29,7 @@ Version 0.1a13
 * emhealth update runs stats create all for tem and sem: views that are new or were dropped by a migration are created automatically
 * stats create recreates the views whose SQL file changed (the md5 of the file is stored as the view comment), with the views that read from them; list shows them as changed. Views created before have no comment and are recreated once
 * mviews can have their own refresh interval (default 12 hours): em_off is refreshed every 30 minutes. stats create reschedules an existing mview whose interval changed
+* new TEM view tem_fleet_signals: the latest value of each fleet health signal per instrument (server, vacuum, FEG, HT, LN2 dewar levels, hottest lens coil, detector availability) with its severity. All signals of an instrument are unknown when its server heartbeat is 2 h or older
 
 Version 0.1a12
 ^^^^^^^^^^^^^^
