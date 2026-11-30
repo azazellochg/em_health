@@ -2,8 +2,9 @@
    server is on (outside em_off), FegState is Operate (or IGPf on for a cold FEG), HTTankState is On and
    VacuumState is All Vacuum (opened or closed). The states are logged when they change (and on most instruments hourly): a value holds
    until the next point. state is:
-   - acquiring: ready during an EPU or Tomo session (sessions are refreshed every 12 h, so the last hours
-     can show ready instead)
+   - acquiring: an EPU or Tomo session while the server is on, whatever the states: the instrument is working
+     (Krios 4 logs VacuumState Busy for hours after a buffer pump-out while it acquires). Sessions are
+     refreshed every 12 h, so the last hours can show another state instead
    - ready
    - cryo cycle: not ready during a column cryo cycle (tem_cryocycles Column, Microscope on the Tundra
      SemiAutomatedLoader): planned, not a fault
@@ -227,7 +228,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
           ON c.instrument_id = s.instrument_id
     ),
 
-    -- failures shorter than 3 min (outside cryo cycles) count as ready
+    -- failures shorter than 3 min (outside sessions and cryo cycles) count as ready
     ready AS (
       SELECT
         a.instrument_id,
@@ -239,19 +240,20 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
         all_ok a
         LEFT JOIN LATERAL (
           SELECT range_agg(r) AS ranges
-          FROM unnest(a.server_on - a.ok - a.cryo) r
+          FROM unnest(a.server_on - a.ok - a.sessions - a.cryo) r
           WHERE upper(r) - lower(r) < '3 minutes'::INTERVAL
         ) short ON TRUE
     ),
 
+    -- acquiring first, then ready, cryo cycle and not ready
     periods AS (
-      SELECT instrument_id, 'acquiring' AS state, unnest(ready * sessions) AS r FROM ready
+      SELECT instrument_id, 'acquiring' AS state, unnest(server_on * sessions) AS r FROM ready
       UNION ALL
       SELECT instrument_id, 'ready' AS state, unnest(ready - sessions) AS r FROM ready
       UNION ALL
-      SELECT instrument_id, 'cryo cycle' AS state, unnest((server_on - ready) * cryo) AS r FROM ready
+      SELECT instrument_id, 'cryo cycle' AS state, unnest((server_on - ready - sessions) * cryo) AS r FROM ready
       UNION ALL
-      SELECT instrument_id, 'not ready' AS state, unnest(server_on - ready - cryo) AS r FROM ready
+      SELECT instrument_id, 'not ready' AS state, unnest(server_on - ready - sessions - cryo) AS r FROM ready
     )
 
   SELECT
