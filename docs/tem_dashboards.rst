@@ -31,9 +31,10 @@ logs most parameters only when they change, so the values are the last known one
 - Health matrix: last data, server, vacuum, FEG, HT, LN2 dewar levels, hottest lens coil and detector availability
   (Falcon, Ceta, EF-CCD), colored by severity. An instrument without data for 2 h is grey. Click a cell to open
   the module dashboard
-- Ready states: timeline of acquiring, ready, not ready, off and no data periods. Ready means server on,
+- Ready states: timeline of acquiring, ready, cryo cycle, not ready, off and no data periods. Ready means server on,
   FEG Operate, HT On and All Vacuum
-- Availability: ready time as % of the time with data, and the not ready periods with the states that failed
+- Availability: ready time (including cryo cycles) as % of the time with data, and the not ready periods with
+  the states that failed
 - Trends (collapsed): LN2 dewar levels, IGPco pressure, last cryo cycle and FEG operation time
 
 Productivity

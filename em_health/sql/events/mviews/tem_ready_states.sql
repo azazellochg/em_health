@@ -5,11 +5,14 @@
    - acquiring: ready during an EPU or Tomo session (sessions are refreshed every 12 h, so the last hours
      can show ready instead)
    - ready
-   - not ready: the server is on but a condition fails. reason lists the failing states, e.g. 'FEG: Off'
-     (none before the first point of a state parameter). A failure shorter than 3 min is ignored, in the
-     periods and in the reasons: VacuumState passes through Busy for a few seconds around valve operations,
-     hundreds of times a month, and a cold FEG flash cycle (Stopping Emission, Flashing, Ramping) takes up to
-     about 2.5 min
+   - cryo cycle: not ready during a column cryo cycle (tem_cryocycles Column, Microscope on the Tundra
+     SemiAutomatedLoader): planned, not a fault
+   - not ready: the server is on but a condition fails. A failure shorter than 3 min is ignored:
+     VacuumState passes through Busy for a few seconds around valve operations, hundreds of times a month,
+     and a cold FEG flash cycle (Stopping Emission, Flashing, Ramping) takes up to about 2.5 min.
+     reason lists the failing states that lasted at least 3 min, e.g. 'FEG: IGPf on' for a cold FEG that
+     went to sleep (not the flash cycle that wakes it up). It is empty before the first point of a state
+     parameter and for a short restart (a few minutes, each state under 3 min)
    - off, no data: the em_off periods (off and down)
    The periods run from the first to the last server heartbeat of each instrument. An em_off period still
    going on at the refresh ends at the refresh time.
@@ -130,25 +133,36 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
         signal
     ),
 
-    -- failing states inside the long failures, for the reason of the not ready periods. MATERIALIZED: the
-    -- LATERAL below would recompute it for each period
+    -- failing states lasting at least 3 min inside the long failures, for the reason of the not ready
+    -- periods. MATERIALIZED: the LATERAL below would recompute it for each period
     failing AS MATERIALIZED (
       SELECT
-        p.instrument_id,
-        p.signal || ': ' || COALESCE(p.label, 'unknown') AS reason,
-        range_agg(p.r) AS ranges
-      FROM
-        points p
-        JOIN long_failures l
-          ON l.instrument_id = p.instrument_id
-          AND l.signal = p.signal
-          AND l.ranges @> p.r
+        instrument_id,
+        reason,
+        range_agg(stretch) AS ranges
+      FROM (
+        SELECT
+          p.instrument_id,
+          p.signal || ': ' || COALESCE(p.label, 'unknown') AS reason,
+          unnest(range_agg(p.r)) AS stretch
+        FROM
+          points p
+          JOIN long_failures l
+            ON l.instrument_id = p.instrument_id
+            AND l.signal = p.signal
+            AND l.ranges @> p.r
+        WHERE
+          NOT p.ok
+        GROUP BY
+          p.instrument_id,
+          p.signal,
+          p.label
+      ) x
       WHERE
-        NOT p.ok
+        upper(stretch) - lower(stretch) >= '3 minutes'::INTERVAL
       GROUP BY
-        p.instrument_id,
-        p.signal,
-        p.label
+        instrument_id,
+        reason
     ),
 
     off_ranges AS (
@@ -174,13 +188,26 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
         instrument_id
     ),
 
+    cryo_ranges AS (
+      SELECT
+        instrument_id,
+        range_agg(tstzrange(start_time, end_time)) AS ranges
+      FROM
+        events.tem_cryocycles
+      WHERE
+        param_name IN ('Column', 'Microscope')
+      GROUP BY
+        instrument_id
+    ),
+
     all_ok AS (
       SELECT
         s.instrument_id,
         tstzmultirange(s.span) - COALESCE(f.ranges, '{}') AS server_on,
         (tstzmultirange(s.span) * COALESCE(o.vacuum_ok, '{}') * COALESCE(o.feg_ok, '{}') * COALESCE(o.ht_ok, '{}'))
           - COALESCE(f.ranges, '{}') AS ok,
-        COALESCE(ss.ranges, '{}') AS sessions
+        COALESCE(ss.ranges, '{}') AS sessions,
+        COALESCE(c.ranges, '{}') AS cryo
       FROM
         spans s
         LEFT JOIN ok_ranges o
@@ -189,20 +216,23 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
           ON f.instrument_id = s.instrument_id
         LEFT JOIN session_ranges ss
           ON ss.instrument_id = s.instrument_id
+        LEFT JOIN cryo_ranges c
+          ON c.instrument_id = s.instrument_id
     ),
 
-    -- failures shorter than 3 min count as ready
+    -- failures shorter than 3 min (outside cryo cycles) count as ready
     ready AS (
       SELECT
         a.instrument_id,
         a.server_on,
         a.ok + COALESCE(short.ranges, '{}') AS ready,
-        a.sessions
+        a.sessions,
+        a.cryo
       FROM
         all_ok a
         LEFT JOIN LATERAL (
           SELECT range_agg(r) AS ranges
-          FROM unnest(a.server_on - a.ok) r
+          FROM unnest(a.server_on - a.ok - a.cryo) r
           WHERE upper(r) - lower(r) < '3 minutes'::INTERVAL
         ) short ON TRUE
     ),
@@ -212,7 +242,9 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
       UNION ALL
       SELECT instrument_id, 'ready' AS state, unnest(ready - sessions) AS r FROM ready
       UNION ALL
-      SELECT instrument_id, 'not ready' AS state, unnest(server_on - ready) AS r FROM ready
+      SELECT instrument_id, 'cryo cycle' AS state, unnest((server_on - ready) * cryo) AS r FROM ready
+      UNION ALL
+      SELECT instrument_id, 'not ready' AS state, unnest(server_on - ready - cryo) AS r FROM ready
     )
 
   SELECT

@@ -98,7 +98,7 @@ STATS: tuple[Stat, ...] = (
     Stat("events.data_counters_daily", "view", TEM, deps=("events.data_counter_values_daily",)),
     Stat("events.image_counter_values_daily", "cagg", TEM, policy=DAILY),
     Stat("events.image_counters_daily", "view", TEM, deps=("events.image_counter_values_daily",)),
-    Stat("events.tem_cryocycles", "mview", TEM),
+    Stat("events.tem_cryocycles", "mview", TEM, interval="30 minutes"),
     Stat("events.tem_pressure_hourly", "cagg", TEM, policy=HOURLY),
     Stat("events.tem_pressure_daily", "cagg", TEM, deps=("events.tem_pressure_hourly",), policy=DAILY),
     Stat("events.tem_pressure_monthly", "cagg", TEM, deps=("events.tem_pressure_daily",), policy=MONTHLY),
@@ -113,7 +113,8 @@ STATS: tuple[Stat, ...] = (
     Stat("events.tomo_running_daily", "mview", TEM, deps=("events.tomo_sessions",)),
     Stat("events.tem_fleet_signals", "view", TEM),
     Stat("events.tem_ready_states", "mview", TEM,
-         deps=("events.em_off", "events.epu_sessions", "events.tomo_sessions"), interval="30 minutes"),
+         deps=("events.em_off", "events.epu_sessions", "events.tomo_sessions", "events.tem_cryocycles"),
+         interval="30 minutes"),
 
     # SEM
     Stat("events.fib_baa_counter_values_daily", "cagg", SEM, policy=DAILY),

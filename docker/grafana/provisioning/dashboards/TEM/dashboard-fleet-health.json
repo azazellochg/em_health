@@ -808,7 +808,7 @@
         "spec": {
           "id": 7,
           "title": "Ready states",
-          "description": "Ready: server on, FEG Operate, HT On and All Vacuum. Acquiring: ready during an EPU or Tomo session (sessions are refreshed every 12 h). Failures shorter than 3 min count as ready. Off: controlled server shutdown; no data: missing heartbeat or not imported yet. Refreshed every 30 min.",
+          "description": "Ready: server on, FEG Operate, HT On and All Vacuum. Acquiring: ready during an EPU or Tomo session (sessions are refreshed every 12 h). Cryo cycle: column cryo cycle (tem_cryocycles). Failures shorter than 3 min count as ready. Off: controlled server shutdown; no data: missing heartbeat or not imported yet. Refreshed every 30 min.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -828,7 +828,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "-- tem_ready_states ends at the last server heartbeat (refreshed every 30 min): no data after it\nWITH periods AS (\n  SELECT\n    r.instrument_id,\n    r.start_time,\n    r.end_time,\n    CASE r.state WHEN 'acquiring' THEN 4 WHEN 'ready' THEN 3 WHEN 'not ready' THEN 2 WHEN 'off' THEN 1 ELSE 0 END AS state\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  GREATEST(p.start_time, $__timeFrom()) AS time,\n  i.name AS metric,\n  p.state AS value\nFROM periods p\nJOIN instruments i\n  ON i.id = p.instrument_id\nWHERE i.is_active\n\nUNION ALL\n\nSELECT\n  MAX(r.end_time) AS time,\n  i.name AS metric,\n  0 AS value\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\nGROUP BY i.name\nHAVING MAX(r.end_time) < $__timeTo()\n\nORDER BY time\n"
+                        "rawSql": "-- tem_ready_states ends at the last server heartbeat (refreshed every 30 min): no data after it\nWITH periods AS (\n  SELECT\n    r.instrument_id,\n    r.start_time,\n    r.end_time,\n    CASE r.state WHEN 'cryo cycle' THEN 5 WHEN 'acquiring' THEN 4 WHEN 'ready' THEN 3 WHEN 'not ready' THEN 2 WHEN 'off' THEN 1 ELSE 0 END AS state\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  GREATEST(p.start_time, $__timeFrom()) AS time,\n  i.name AS metric,\n  p.state AS value\nFROM periods p\nJOIN instruments i\n  ON i.id = p.instrument_id\nWHERE i.is_active\n\nUNION ALL\n\nSELECT\n  MAX(r.end_time) AS time,\n  i.name AS metric,\n  0 AS value\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\nGROUP BY i.name\nHAVING MAX(r.end_time) < $__timeTo()\n\nORDER BY time\n"
                       }
                     },
                     "refId": "A",
@@ -867,6 +867,11 @@
                     {
                       "type": "value",
                       "options": {
+                        "5": {
+                          "text": "Cryo cycle",
+                          "color": "purple",
+                          "index": 5
+                        },
                         "4": {
                           "text": "Acquiring",
                           "color": "blue",
@@ -930,7 +935,7 @@
         "spec": {
           "id": 8,
           "title": "Availability",
-          "description": "Ready (including acquiring) as % of the time with data: no data periods are not counted",
+          "description": "Ready (including acquiring and cryo cycles) as % of the time with data: no data periods are not counted",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -950,7 +955,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- Ready % of the time with data (no data periods are not counted)\nWITH clipped AS (\n  SELECT\n    r.instrument_id,\n    r.state,\n    EXTRACT(EPOCH FROM LEAST(r.end_time, $__timeTo()) - GREATEST(r.start_time, $__timeFrom())) AS seconds\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  i.name AS \"Instrument\",\n  100.0 * SUM(c.seconds) FILTER (WHERE c.state IN ('ready', 'acquiring'))\n    / NULLIF(SUM(c.seconds) FILTER (WHERE c.state <> 'no data'), 0) AS \"Ready\",\n  100.0 * SUM(c.seconds) FILTER (WHERE c.state = 'acquiring')\n    / NULLIF(SUM(c.seconds) FILTER (WHERE c.state <> 'no data'), 0) AS \"Acquiring\",\n  COALESCE(SUM(c.seconds) FILTER (WHERE c.state = 'not ready'), 0) AS \"Not ready\",\n  COALESCE(SUM(c.seconds) FILTER (WHERE c.state = 'off'), 0) AS \"Off\",\n  COALESCE(SUM(c.seconds) FILTER (WHERE c.state = 'no data'), 0) AS \"No data\"\nFROM instruments i\nLEFT JOIN clipped c\n  ON c.instrument_id = i.id\nWHERE i.is_active\nGROUP BY i.name\nORDER BY i.name\n"
+                        "rawSql": "-- Ready % of the time with data (no data periods are not counted), cryo cycles count as ready\nWITH clipped AS (\n  SELECT\n    r.instrument_id,\n    r.state,\n    EXTRACT(EPOCH FROM LEAST(r.end_time, $__timeTo()) - GREATEST(r.start_time, $__timeFrom())) AS seconds\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  i.name AS \"Instrument\",\n  100.0 * SUM(c.seconds) FILTER (WHERE c.state IN ('ready', 'acquiring', 'cryo cycle'))\n    / NULLIF(SUM(c.seconds) FILTER (WHERE c.state <> 'no data'), 0) AS \"Ready\",\n  100.0 * SUM(c.seconds) FILTER (WHERE c.state = 'acquiring')\n    / NULLIF(SUM(c.seconds) FILTER (WHERE c.state <> 'no data'), 0) AS \"Acquiring\",\n  COALESCE(SUM(c.seconds) FILTER (WHERE c.state = 'cryo cycle'), 0) AS \"Cryo cycle\",\n  COALESCE(SUM(c.seconds) FILTER (WHERE c.state = 'not ready'), 0) AS \"Not ready\",\n  COALESCE(SUM(c.seconds) FILTER (WHERE c.state = 'off'), 0) AS \"Off\",\n  COALESCE(SUM(c.seconds) FILTER (WHERE c.state = 'no data'), 0) AS \"No data\"\nFROM instruments i\nLEFT JOIN clipped c\n  ON c.instrument_id = i.id\nWHERE i.is_active\nGROUP BY i.name\nORDER BY i.name\n"
                       }
                     },
                     "refId": "A",
@@ -1072,6 +1077,22 @@
                       {
                         "id": "decimals",
                         "value": 1
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Cryo cycle"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "s"
+                      },
+                      {
+                        "id": "decimals",
+                        "value": 0
                       }
                     ]
                   },
