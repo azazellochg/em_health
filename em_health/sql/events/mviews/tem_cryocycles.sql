@@ -8,9 +8,10 @@
    when nothing changes, long after the cycle ended).
    A cycle is complete when a point after it is logged. A cycle without one is still going on (or its reset is
    not logged yet) and ends at its last point.
+   The counter measures the warm-up (about 2 h on most instruments). A column cycle (Column, Microscope) goes
+   on while the column is conditioned: it ends when VacuumState leaves the conditioning run (TMPmOnColumn,
+   ColumnConditioning...) that starts during the counter, often 4 h or 12 h after the start.
    Cycles shorter than 1 h are aborted starts and are left out: cryo cycles last a few hours.
-   The duration is always based on the temperature algorithm
-   (if the conditioning is set to "delayed", e.g. 12h, the counter can still stop after a few hours).
 */
 CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_cryocycles AS
   WITH
@@ -85,7 +86,53 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_cryocycles AS
         cycle_id
     ),
 
-    cycle_ends AS (
+    -- runs of VacuumState conditioning points: from the first one to the next other state
+    vacuum_points AS (
+      SELECT
+        p.instrument_id,
+        d.time,
+        LEAD(d.time) OVER w AS next_time,
+        e.member_name IN ('ColumnConditioning', 'Column Conditioning', 'TMPmOnColumn', 'CryoCycle', 'Cryo Cycle',
+                          'CryoCycle_Time', 'CryoCycle_Delay') IS TRUE AS conditioning
+      FROM
+        events.parameters p
+        CROSS JOIN LATERAL (
+          SELECT x.time, x.value_num
+          FROM events.data x
+          WHERE x.instrument_id = p.instrument_id
+            AND x.param_id = p.param_id
+          OFFSET 0
+        ) d
+        LEFT JOIN events.enum_values e
+          ON e.instrument_id = p.instrument_id
+          AND e.enum_id = p.enum_id
+          AND e.value = d.value_num
+      WHERE
+        p.param_name = 'VacuumState'
+      WINDOW w AS (PARTITION BY p.instrument_id ORDER BY d.time)
+    ),
+
+    -- MATERIALIZED: the LATERAL below would recompute it for each cycle
+    conditioning_runs AS MATERIALIZED (
+      SELECT
+        instrument_id,
+        MIN(time) AS start_time,
+        MAX(next_time) AS end_time
+      FROM (
+        SELECT
+          *,
+          COUNT(*) FILTER (WHERE NOT conditioning) OVER (PARTITION BY instrument_id ORDER BY time) AS run_id
+        FROM
+          vacuum_points
+      ) v
+      WHERE
+        conditioning
+      GROUP BY
+        instrument_id,
+        run_id
+    ),
+
+    counter_ends AS (
       SELECT
         instrument_id,
         param_name,
@@ -95,6 +142,28 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_cryocycles AS
         next_time IS NOT NULL AS is_complete
       FROM
         cycles
+    ),
+
+    cycle_ends AS (
+      SELECT
+        c.instrument_id,
+        c.param_name,
+        c.start_time,
+        GREATEST(c.end_time, r.end_time) AS end_time,
+        c.is_complete
+      FROM
+        counter_ends c
+        LEFT JOIN LATERAL (
+          SELECT r.end_time
+          FROM conditioning_runs r
+          WHERE c.param_name IN ('Column', 'Microscope')
+            AND r.instrument_id = c.instrument_id
+            -- the counter start is computed back from its value: allow a few minutes
+            AND r.start_time >= c.start_time - '5 minutes'::INTERVAL
+            AND r.start_time < c.end_time
+          ORDER BY r.start_time
+          LIMIT 1
+        ) r ON TRUE
     )
 
   SELECT

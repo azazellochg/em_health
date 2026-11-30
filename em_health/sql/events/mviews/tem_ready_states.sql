@@ -6,8 +6,10 @@
      can show ready instead)
    - ready
    - not ready: the server is on but a condition fails. reason lists the failing states, e.g. 'FEG: Off'
-     (none before the first point of a state parameter). A failure shorter than 1 min is ignored: VacuumState
-     passes through Busy for a few seconds around valve operations, hundreds of times a month
+     (none before the first point of a state parameter). A failure shorter than 3 min is ignored, in the
+     periods and in the reasons: VacuumState passes through Busy for a few seconds around valve operations,
+     hundreds of times a month, and a cold FEG flash cycle (Stopping Emission, Flashing, Ramping) takes up to
+     about 2.5 min
    - off, no data: the em_off periods (off and down)
    The periods run from the first to the last server heartbeat of each instrument. An em_off period still
    going on at the refresh ends at the refresh time.
@@ -109,21 +111,44 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
         instrument_id
     ),
 
-    -- failing states, for the reason of the not ready periods. MATERIALIZED: the LATERAL below would
-    -- recompute it for each period
-    failing AS MATERIALIZED (
+    -- failures of each state (any failing value) lasting at least 3 min
+    long_failures AS (
       SELECT
         instrument_id,
-        signal || ': ' || COALESCE(label, 'unknown') AS reason,
-        range_agg(r) AS ranges
-      FROM
-        points
+        signal,
+        range_agg(f) AS ranges
+      FROM (
+        SELECT instrument_id, signal, unnest(range_agg(r)) AS f
+        FROM points
+        WHERE NOT ok
+        GROUP BY instrument_id, signal
+      ) x
       WHERE
-        NOT ok
+        upper(f) - lower(f) >= '3 minutes'::INTERVAL
       GROUP BY
         instrument_id,
-        signal,
-        label
+        signal
+    ),
+
+    -- failing states inside the long failures, for the reason of the not ready periods. MATERIALIZED: the
+    -- LATERAL below would recompute it for each period
+    failing AS MATERIALIZED (
+      SELECT
+        p.instrument_id,
+        p.signal || ': ' || COALESCE(p.label, 'unknown') AS reason,
+        range_agg(p.r) AS ranges
+      FROM
+        points p
+        JOIN long_failures l
+          ON l.instrument_id = p.instrument_id
+          AND l.signal = p.signal
+          AND l.ranges @> p.r
+      WHERE
+        NOT p.ok
+      GROUP BY
+        p.instrument_id,
+        p.signal,
+        p.label
     ),
 
     off_ranges AS (
@@ -166,7 +191,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
           ON ss.instrument_id = s.instrument_id
     ),
 
-    -- failures shorter than 1 min count as ready
+    -- failures shorter than 3 min count as ready
     ready AS (
       SELECT
         a.instrument_id,
@@ -178,7 +203,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
         LEFT JOIN LATERAL (
           SELECT range_agg(r) AS ranges
           FROM unnest(a.server_on - a.ok) r
-          WHERE upper(r) - lower(r) < '1 minute'::INTERVAL
+          WHERE upper(r) - lower(r) < '3 minutes'::INTERVAL
         ) short ON TRUE
     ),
 

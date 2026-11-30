@@ -21,6 +21,21 @@ The main overview which compares several key metrics across all active instrumen
 
 .. image:: /_static/tem/dash-overview.png
 
+Fleet health
+````````````
+
+Current health and ready states of all active instruments. Data is imported in batches (about every 30 min) and HM
+logs most parameters only when they change, so the values are the last known ones.
+
+- Instruments, reporting (data under 2 h old), ready now, age of the oldest data and the number of alerts
+- Health matrix: last data, server, vacuum, FEG, HT, LN2 dewar levels, hottest lens coil and detector availability
+  (Falcon, Ceta, EF-CCD), colored by severity. An instrument without data for 2 h is grey. Click a cell to open
+  the module dashboard
+- Ready states: timeline of acquiring, ready, not ready, off and no data periods. Ready means server on,
+  FEG Operate, HT On and All Vacuum
+- Availability: ready time as % of the time with data, and the not ready periods with the states that failed
+- Trends (collapsed): LN2 dewar levels, IGPco pressure, last cryo cycle and FEG operation time
+
 Productivity
 ````````````
 
