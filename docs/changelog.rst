@@ -28,6 +28,7 @@ Version 0.1a13
 * new emhealth stats command replaces db create-stats. The views are registered with their dependencies: list, create (missing views only, so it can be rerun, -f to recreate a view and the views reading from it), drop and refresh take view names or all and handle the dependent views. Cagg refresh policies are set per view instead of by the name suffix
 * emhealth update runs stats create all for tem and sem: views that are new or were dropped by a migration are created automatically
 * stats create recreates the views whose SQL file changed (the md5 of the file is stored as the view comment), with the views that read from them; list shows them as changed. Views created before have no comment and are recreated once
+* mviews can have their own refresh interval (default 12 hours): em_off is refreshed every 30 minutes. stats create reschedules an existing mview whose interval changed
 
 Version 0.1a12
 ^^^^^^^^^^^^^^

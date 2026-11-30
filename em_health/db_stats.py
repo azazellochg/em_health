@@ -69,6 +69,7 @@ class Stat:
     dbs: tuple[str, ...]
     deps: tuple[str, ...] = ()  # views of STATS this view reads from
     policy: CaggPolicy | None = None  # caggs only
+    interval: str = MVIEW_REFRESH_INTERVAL  # mviews only: refresh job interval
 
     @property
     def path(self) -> str:
@@ -86,7 +87,7 @@ SEM = ("sem",)
 BOTH = ("tem", "sem")
 
 STATS: tuple[Stat, ...] = (
-    Stat("events.em_off", "mview", BOTH),
+    Stat("events.em_off", "mview", BOTH, interval="30 minutes"),
     Stat("events.vacuum_state_daily", "mview", TEM, deps=("events.em_off",)),
 
     Stat("events.load_counter_values_daily", "cagg", BOTH, policy=DAILY),
@@ -231,11 +232,20 @@ class StatsManager(DatabaseManager):
                                        end_offset=s.policy.end_offset, interval=s.policy.interval)
             self.enable_rt_cagg(s.name)
         elif s.kind == "mview":
-            self.schedule_mview_refresh(s.name, interval=MVIEW_REFRESH_INTERVAL)
+            self.schedule_mview_refresh(s.name, interval=s.interval)
         # last: if anything above fails, the next create rebuilds the view
         on = "MATERIALIZED VIEW" if s.kind == "mview" else "VIEW"
         self.run_query(f"COMMENT ON {on} {{view}} IS {{comment}}", {"view": s.name},
                        strings={"comment": s.comment})
+
+    def interval_changed(self, s: Stat) -> bool:
+        """ An existing mview whose refresh job is missing or runs at another interval than s.interval. """
+        row = self.run_query("""
+            SELECT bool_and(schedule_interval = %s::interval)
+            FROM timescaledb_information.jobs
+            WHERE proc_schema = 'public' AND proc_name = 'refresh_mview' AND config ->> 'view' = %s
+        """, values=(s.interval, s.name), fetch="one")
+        return not row[0]
 
     def refresh_one(self, s: Stat) -> None:
         if s.kind == "cagg":
@@ -246,7 +256,8 @@ class StatsManager(DatabaseManager):
 
     def create(self, names: list[str], force: bool = False) -> None:
         """ Create the views that are missing and the missing views they read from. Views whose SQL file
-        changed are recreated with the views that read from them.
+        changed are recreated with the views that read from them. Existing mviews whose refresh interval
+        changed are rescheduled.
         force: drop and recreate the views and the views that read from them. """
         todo = upstream(self.reg, names)
         changed = self.changed(self.existing(), todo)
@@ -264,8 +275,11 @@ class StatsManager(DatabaseManager):
         if skipped:
             logger.info("Up to date (use -f to recreate): %s", ", ".join(skipped))
         for name in ordered(self.reg, todo):
+            s = self.reg[name]
             if name not in exists:
-                self.create_one(self.reg[name])
+                self.create_one(s)
+            elif s.kind == "mview" and self.interval_changed(s):
+                self.schedule_mview_refresh(name, interval=s.interval)
 
     def drop(self, names: list[str]) -> None:
         """ Drop the views and the views that read from them, in reverse order. """
