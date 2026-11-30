@@ -1,0 +1,222 @@
+/* Create a materialized view of TEM ready periods for the fleet overview. An instrument is ready when its
+   server is on (outside em_off), FegState is Operate, HTTankState is On and VacuumState is All Vacuum
+   (opened or closed). The states are logged when they change (and on most instruments hourly): a value holds
+   until the next point. state is:
+   - acquiring: ready during an EPU or Tomo session (sessions are refreshed every 12 h, so the last hours
+     can show ready instead)
+   - ready
+   - not ready: the server is on but a condition fails. reason lists the failing states, e.g. 'FEG: Off'
+     (none before the first point of a state parameter). A failure shorter than 1 min is ignored: VacuumState
+     passes through Busy for a few seconds around valve operations, hundreds of times a month
+   - off, no data: the em_off periods (off and down)
+   The periods run from the first to the last server heartbeat of each instrument. An em_off period still
+   going on at the refresh ends at the refresh time.
+*/
+CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
+  WITH
+    state_params AS (
+      SELECT
+        instrument_id,
+        param_id,
+        enum_id,
+        CASE lower(param_name)
+          WHEN 'vacuumstate' THEN 'Vacuum'
+          WHEN 'fegstate' THEN 'FEG'
+          WHEN 'httankstate' THEN 'HT'
+          ELSE 'server'
+        END AS signal
+      FROM
+        events.parameters p
+      WHERE
+        is_active
+        AND (
+          (lower(component) = 'server' AND lower(param_name) = 'value')
+          OR lower(param_name) IN ('vacuumstate', 'httankstate')
+          -- Glacios and Tundra also log the extraction mode (Standard/Low) as FegState
+          OR (lower(param_name) = 'fegstate' AND lower(display_name) = 'feg state')
+        )
+    ),
+
+    -- first to last server heartbeat
+    spans AS (
+      SELECT
+        sp.instrument_id,
+        tstzrange(f.time, l.time) AS span
+      FROM
+        state_params sp
+        CROSS JOIN LATERAL (
+          SELECT time FROM events.data d
+          WHERE d.instrument_id = sp.instrument_id AND d.param_id = sp.param_id
+          ORDER BY time LIMIT 1
+        ) f
+        CROSS JOIN LATERAL (
+          SELECT time FROM events.data d
+          WHERE d.instrument_id = sp.instrument_id AND d.param_id = sp.param_id
+          ORDER BY time DESC LIMIT 1
+        ) l
+      WHERE
+        sp.signal = 'server'
+    ),
+
+    -- each state value holds until the next point, the last one until the last heartbeat
+    points AS (
+      SELECT
+        sp.instrument_id,
+        sp.signal,
+        e.member_name AS label,
+        tstzrange(
+          d.time,
+          COALESCE(LEAD(d.time) OVER (PARTITION BY sp.instrument_id, sp.signal ORDER BY d.time), upper(s.span))
+        ) AS r,
+        CASE sp.signal
+          WHEN 'Vacuum' THEN e.member_name IN ('All Vacuum [Closed]', 'AllVacuumColumnValvesClosed',
+                                               'AllVacuum_LinersClosed', 'All Vacuum [Opened]',
+                                               'AllVacuumColumnValvesOpened', 'AllVacuum_LinersOpened')
+          WHEN 'FEG' THEN e.member_name = 'Operate'
+          WHEN 'HT' THEN e.member_name = 'On'
+        END IS TRUE AS ok
+      FROM
+        state_params sp
+        JOIN spans s
+          ON s.instrument_id = sp.instrument_id
+        -- LATERAL with a constant param_id per loop skips compressed batches of other params,
+        -- OFFSET 0 keeps the planner from flattening it back into a join
+        CROSS JOIN LATERAL (
+          SELECT d.time, d.value_num
+          FROM events.data d
+          WHERE d.instrument_id = sp.instrument_id
+            AND d.param_id = sp.param_id
+            AND d.time <= upper(s.span)
+          OFFSET 0
+        ) d
+        LEFT JOIN events.enum_values e
+          ON e.instrument_id = sp.instrument_id
+          AND e.enum_id = sp.enum_id
+          AND e.value = d.value_num
+      WHERE
+        sp.signal <> 'server'
+    ),
+
+    ok_ranges AS (
+      SELECT
+        instrument_id,
+        COALESCE(range_agg(r) FILTER (WHERE signal = 'Vacuum' AND ok), '{}') AS vacuum_ok,
+        COALESCE(range_agg(r) FILTER (WHERE signal = 'FEG' AND ok), '{}') AS feg_ok,
+        COALESCE(range_agg(r) FILTER (WHERE signal = 'HT' AND ok), '{}') AS ht_ok
+      FROM
+        points
+      GROUP BY
+        instrument_id
+    ),
+
+    -- failing states, for the reason of the not ready periods. MATERIALIZED: the LATERAL below would
+    -- recompute it for each period
+    failing AS MATERIALIZED (
+      SELECT
+        instrument_id,
+        signal || ': ' || COALESCE(label, 'unknown') AS reason,
+        range_agg(r) AS ranges
+      FROM
+        points
+      WHERE
+        NOT ok
+      GROUP BY
+        instrument_id,
+        signal,
+        label
+    ),
+
+    off_ranges AS (
+      SELECT
+        instrument_id,
+        range_agg(tstzrange(start_time, end_time)) AS ranges
+      FROM
+        events.em_off
+      GROUP BY
+        instrument_id
+    ),
+
+    session_ranges AS (
+      SELECT
+        instrument_id,
+        range_agg(tstzrange(start_time, end_time)) AS ranges
+      FROM (
+        SELECT instrument_id, start_time, end_time FROM events.epu_sessions
+        UNION ALL
+        SELECT instrument_id, start_time, end_time FROM events.tomo_sessions
+      ) s
+      GROUP BY
+        instrument_id
+    ),
+
+    all_ok AS (
+      SELECT
+        s.instrument_id,
+        tstzmultirange(s.span) - COALESCE(f.ranges, '{}') AS server_on,
+        (tstzmultirange(s.span) * COALESCE(o.vacuum_ok, '{}') * COALESCE(o.feg_ok, '{}') * COALESCE(o.ht_ok, '{}'))
+          - COALESCE(f.ranges, '{}') AS ok,
+        COALESCE(ss.ranges, '{}') AS sessions
+      FROM
+        spans s
+        LEFT JOIN ok_ranges o
+          ON o.instrument_id = s.instrument_id
+        LEFT JOIN off_ranges f
+          ON f.instrument_id = s.instrument_id
+        LEFT JOIN session_ranges ss
+          ON ss.instrument_id = s.instrument_id
+    ),
+
+    -- failures shorter than 1 min count as ready
+    ready AS (
+      SELECT
+        a.instrument_id,
+        a.server_on,
+        a.ok + COALESCE(short.ranges, '{}') AS ready,
+        a.sessions
+      FROM
+        all_ok a
+        LEFT JOIN LATERAL (
+          SELECT range_agg(r) AS ranges
+          FROM unnest(a.server_on - a.ok) r
+          WHERE upper(r) - lower(r) < '1 minute'::INTERVAL
+        ) short ON TRUE
+    ),
+
+    periods AS (
+      SELECT instrument_id, 'acquiring' AS state, unnest(ready * sessions) AS r FROM ready
+      UNION ALL
+      SELECT instrument_id, 'ready' AS state, unnest(ready - sessions) AS r FROM ready
+      UNION ALL
+      SELECT instrument_id, 'not ready' AS state, unnest(server_on - ready) AS r FROM ready
+    )
+
+  SELECT
+    p.instrument_id,
+    lower(p.r) AS start_time,
+    upper(p.r) AS end_time,
+    p.state,
+    x.reason
+  FROM
+    periods p
+    LEFT JOIN LATERAL (
+      SELECT string_agg(f.reason, ', ' ORDER BY f.reason) AS reason
+      FROM failing f
+      WHERE p.state = 'not ready'
+        AND f.instrument_id = p.instrument_id
+        AND f.ranges && p.r
+    ) x ON TRUE
+
+  UNION ALL
+
+  SELECT
+    instrument_id,
+    start_time,
+    end_time,
+    CASE state WHEN 'off' THEN 'off' ELSE 'no data' END AS state,
+    NULL AS reason
+  FROM
+    events.em_off
+
+  ORDER BY
+    instrument_id,
+    start_time
