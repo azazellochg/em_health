@@ -111,7 +111,7 @@ STATS: tuple[Stat, ...] = (
     Stat("events.tomo_runs", "mview", TEM, deps=("events.tomo_sessions",)),
     Stat("events.tomo_counters", "mview", TEM, deps=("events.tomo_sessions",)),
     Stat("events.tomo_running_daily", "mview", TEM, deps=("events.tomo_sessions",)),
-    Stat("events.tem_fleet_signals", "view", TEM),
+    Stat("events.tem_fleet_signals", "view", TEM, deps=("events.tem_pressure_hourly",)),
     Stat("events.tem_ready_states", "mview", TEM,
          deps=("events.em_off", "events.epu_sessions", "events.tomo_sessions", "events.tem_cryocycles"),
          interval="30 minutes"),

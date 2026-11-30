@@ -452,7 +452,7 @@
         "spec": {
           "id": 6,
           "title": "Health matrix",
-          "description": "Last known values (HM logs most parameters only when they change). Data is imported in batches, about every 30 min: when an instrument has not reported for 2 h its cells are grey. Lens temp is the hottest lens coil (caution 75 °C, warning 80 °C, critical 95 °C). LN2 levels: warning under 15 %, critical under 10 %. Click a cell to open the module dashboard.",
+          "description": "Last known values (HM logs most parameters only when they change). Data is imported in batches, about every 30 min: when an instrument has not reported for 2 h its cells are grey. Each cell is the worst state of the module: Server (heartbeat), Last data (warning after 45 min, critical after 2 h), Vacuum (All Vacuum), Source (FEG Operate; IGPf on for a cold FEG), High Tension (On), Motion (CompuStage Enabled), Column (hottest lens coil: caution 75 °C, warning 80 °C, critical 95 °C), Detectors (Falcon, Ceta and EF-CCD available). The color is the severity, the text says OK or what is not ok. Only the latest values are used.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -472,7 +472,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- one row per instrument, each cell is 'severity|text': the value mappings show the text on the severity color\nSELECT\n  i.id AS instrument_id,\n  i.name AS \"Instrument\",\n  MAX(CASE WHEN s.signal = 'last_data' THEN\n    s.severity || '|' ||\n    CASE WHEN now() - s.time < '1 hour'::INTERVAL THEN FLOOR(EXTRACT(EPOCH FROM now() - s.time) / 60) || ' min ago'\n         WHEN now() - s.time < '2 days'::INTERVAL THEN FLOOR(EXTRACT(EPOCH FROM now() - s.time) / 3600) || ' h ago'\n         ELSE FLOOR(EXTRACT(EPOCH FROM now() - s.time) / 86400) || ' days ago' END\n  END) AS \"Last data\",\n  MAX(CASE WHEN s.signal = 'server' THEN s.severity || '|' || CASE WHEN s.value = 1 THEN 'On' ELSE 'Off' END END)\n    AS \"Server\",\n  MAX(CASE WHEN s.signal = 'vacuum' THEN s.severity || '|' || COALESCE(s.label, s.value::TEXT) END) AS \"Vacuum\",\n  MAX(CASE WHEN s.signal = 'source' THEN s.severity || '|' || COALESCE(s.label, s.value::TEXT) END) AS \"FEG\",\n  MAX(CASE WHEN s.signal = 'ht' THEN s.severity || '|' || COALESCE(s.label, s.value::TEXT) END)\n    || COALESCE(' · ' || MAX(ROUND(s.value)) FILTER (WHERE s.signal = 'ht_voltage') || ' kV', '') AS \"HT\",\n  MAX(CASE WHEN s.signal = 'ln2_column' THEN s.severity || '|' || ROUND(s.value) || ' %' END) AS \"LN2 column\",\n  MAX(CASE WHEN s.signal = 'ln2_autoloader' THEN s.severity || '|' || ROUND(s.value) || ' %' END) AS \"LN2 autoloader\",\n  MAX(CASE WHEN s.signal = 'lens_temp' THEN s.severity || '|' || ROUND(s.value::NUMERIC, 1) || ' °C' END)\n    AS \"Lens temp\",\n  MAX(CASE WHEN s.signal = 'falcon' THEN s.severity || '|' || COALESCE(s.label, s.value::TEXT) END) AS \"Falcon\",\n  MAX(CASE WHEN s.signal = 'ceta' THEN s.severity || '|' || COALESCE(s.label, s.value::TEXT) END) AS \"Ceta\",\n  MAX(CASE WHEN s.signal = 'ef_ccd' THEN s.severity || '|' || COALESCE(s.label, s.value::TEXT) END) AS \"EF-CCD\"\nFROM instruments i\nLEFT JOIN tem_fleet_signals s\n  ON s.instrument_id = i.id\nWHERE i.is_active\nGROUP BY i.id, i.name\nORDER BY i.name\n"
+                        "rawSql": "-- one cell per module and instrument (tem_fleet_signals, latest values only): 'severity|text', the worst severity of\n-- the module's signals and OK or what is not ok. The panel turns the rows into a module x instrument grid\nWITH ranks (severity, rank) AS (\n  VALUES ('ok', 1), ('caution', 2), ('warning', 3), ('critical', 4), ('unknown', 5)\n)\nSELECT\n  s.module AS \"Module\",\n  i.name AS \"Instrument\",\n  (ARRAY_AGG(s.severity ORDER BY r.rank DESC))[1] || '|' ||\n    COALESCE(STRING_AGG(DISTINCT s.detail, ', ') FILTER (WHERE s.detail IS NOT NULL), 'OK') AS \"Status\"\nFROM tem_fleet_signals s\nJOIN instruments i\n  ON i.id = s.instrument_id\nJOIN ranks r\n  ON r.severity = s.severity\nWHERE i.is_active\nGROUP BY s.module, i.name\nORDER BY\n  ARRAY_POSITION(ARRAY['Server', 'Last data', 'Vacuum', 'Source', 'High Tension', 'Motion', 'Column', 'Autoloader',\n                       'Detectors'], s.module),\n  i.name\n"
                       }
                     },
                     "refId": "A",
@@ -480,7 +480,34 @@
                   }
                 }
               ],
-              "transformations": [],
+              "transformations": [
+                {
+                  "kind": "Transformation",
+                  "group": "groupingToMatrix",
+                  "spec": {
+                    "options": {
+                      "columnField": "Instrument",
+                      "rowField": "Module",
+                      "valueField": "Status",
+                      "emptyValue": "null"
+                    }
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "organize",
+                  "spec": {
+                    "options": {
+                      "excludeByName": {},
+                      "includeByName": {},
+                      "indexByName": {},
+                      "renameByName": {
+                        "Module\\Instrument": "Module"
+                      }
+                    }
+                  }
+                }
+              ],
               "queryOptions": {}
             }
           },
@@ -553,7 +580,7 @@
                       }
                     }
                   ],
-                  "noValue": "–",
+                  "noValue": "",
                   "thresholds": {
                     "mode": "absolute",
                     "steps": [
@@ -579,19 +606,7 @@
                   {
                     "matcher": {
                       "id": "byName",
-                      "options": "instrument_id"
-                    },
-                    "properties": [
-                      {
-                        "id": "custom.hidden",
-                        "value": true
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Instrument"
+                      "options": "Module"
                     },
                     "properties": [
                       {
@@ -606,194 +621,7 @@
                       },
                       {
                         "id": "custom.width",
-                        "value": 110
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Last data"
-                    },
-                    "properties": [
-                      {
-                        "id": "links",
-                        "value": [
-                          {
-                            "title": "PC Health",
-                            "url": "/d/4395e67b-0560-47fd-94a8-684003f10800?var-instrument=${__data.fields.instrument_id}&${__url_time_range}"
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Server"
-                    },
-                    "properties": [
-                      {
-                        "id": "links",
-                        "value": [
-                          {
-                            "title": "PC Health",
-                            "url": "/d/4395e67b-0560-47fd-94a8-684003f10800?var-instrument=${__data.fields.instrument_id}&${__url_time_range}"
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Vacuum"
-                    },
-                    "properties": [
-                      {
-                        "id": "links",
-                        "value": [
-                          {
-                            "title": "Vacuum & Temperature",
-                            "url": "/d/4395e67b-0280-47fd-94a8-655855f10800?var-instrument=${__data.fields.instrument_id}&${__url_time_range}"
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "FEG"
-                    },
-                    "properties": [
-                      {
-                        "id": "links",
-                        "value": [
-                          {
-                            "title": "Source",
-                            "url": "/d/4395e67b-0345-47fd-94a8-684004567800?var-instrument=${__data.fields.instrument_id}&${__url_time_range}"
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "HT"
-                    },
-                    "properties": [
-                      {
-                        "id": "links",
-                        "value": [
-                          {
-                            "title": "Source",
-                            "url": "/d/4395e67b-0345-47fd-94a8-684004567800?var-instrument=${__data.fields.instrument_id}&${__url_time_range}"
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "LN2 column"
-                    },
-                    "properties": [
-                      {
-                        "id": "links",
-                        "value": [
-                          {
-                            "title": "Autoloader",
-                            "url": "/d/4395e67b-0280-47fd-94a8-655603f10800?var-instrument=${__data.fields.instrument_id}&${__url_time_range}"
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "LN2 autoloader"
-                    },
-                    "properties": [
-                      {
-                        "id": "links",
-                        "value": [
-                          {
-                            "title": "Autoloader",
-                            "url": "/d/4395e67b-0280-47fd-94a8-655603f10800?var-instrument=${__data.fields.instrument_id}&${__url_time_range}"
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Lens temp"
-                    },
-                    "properties": [
-                      {
-                        "id": "links",
-                        "value": [
-                          {
-                            "title": "Column",
-                            "url": "/d/4395e67b-0345-47fd-94a8-684533567800?var-instrument=${__data.fields.instrument_id}&${__url_time_range}"
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Falcon"
-                    },
-                    "properties": [
-                      {
-                        "id": "links",
-                        "value": [
-                          {
-                            "title": "Detectors",
-                            "url": "/d/4395e67b-0280-47fd-94a8-648553f10800?var-instrument=${__data.fields.instrument_id}&${__url_time_range}"
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Ceta"
-                    },
-                    "properties": [
-                      {
-                        "id": "links",
-                        "value": [
-                          {
-                            "title": "Detectors",
-                            "url": "/d/4395e67b-0280-47fd-94a8-648553f10800?var-instrument=${__data.fields.instrument_id}&${__url_time_range}"
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "EF-CCD"
-                    },
-                    "properties": [
-                      {
-                        "id": "links",
-                        "value": [
-                          {
-                            "title": "Detectors",
-                            "url": "/d/4395e67b-0280-47fd-94a8-648553f10800?var-instrument=${__data.fields.instrument_id}&${__url_time_range}"
-                          }
-                        ]
+                        "value": 130
                       }
                     ]
                   }
@@ -808,7 +636,7 @@
         "spec": {
           "id": 7,
           "title": "Ready states",
-          "description": "Ready: server on, FEG Operate, HT On and All Vacuum. Acquiring: ready during an EPU or Tomo session (sessions are refreshed every 12 h). Cryo cycle: column cryo cycle (tem_cryocycles). Failures shorter than 3 min count as ready. Off: controlled server shutdown; no data: missing heartbeat or not imported yet. Refreshed every 30 min.",
+          "description": "Acquiring: an EPU or Tomo session (refreshed every 12 h), whatever the other states. Ready: server on, FEG Operate (or IGPf on for a cold FEG), HT On and All Vacuum. Cryo cycle: column cryo cycle (tem_cryocycles). Failures shorter than 3 min count as ready. Off: controlled server shutdown; no data: missing heartbeat or not imported yet. Refreshed every 30 min.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -828,7 +656,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "-- tem_ready_states ends at the last server heartbeat (refreshed every 30 min): no data after it\nWITH periods AS (\n  SELECT\n    r.instrument_id,\n    r.start_time,\n    r.end_time,\n    CASE r.state WHEN 'cryo cycle' THEN 5 WHEN 'acquiring' THEN 4 WHEN 'ready' THEN 3 WHEN 'not ready' THEN 2 WHEN 'off' THEN 1 ELSE 0 END AS state\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  GREATEST(p.start_time, $__timeFrom()) AS time,\n  i.name AS metric,\n  p.state AS value\nFROM periods p\nJOIN instruments i\n  ON i.id = p.instrument_id\nWHERE i.is_active\n\nUNION ALL\n\nSELECT\n  MAX(r.end_time) AS time,\n  i.name AS metric,\n  0 AS value\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\nGROUP BY i.name\nHAVING MAX(r.end_time) < $__timeTo()\n\nORDER BY time\n"
+                        "rawSql": "-- tem_ready_states ends at the last server heartbeat (refreshed every 30 min): no data after it\nWITH periods AS (\n  SELECT\n    r.instrument_id,\n    r.start_time,\n    r.end_time,\n    CASE r.state WHEN 'cryo cycle' THEN 5 WHEN 'acquiring' THEN 4 WHEN 'ready' THEN 3 WHEN 'not ready' THEN 2 WHEN 'off' THEN 1 ELSE 0 END AS state\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  GREATEST(p.start_time, $__timeFrom()) AS time,\n  i.name AS metric,\n  p.state AS value\nFROM periods p\nJOIN instruments i\n  ON i.id = p.instrument_id\nWHERE i.is_active\n\nUNION ALL\n\n-- no data from the last period to the end of the time range (a row at both ends: Grafana extends only the\n-- last row of the frame)\nSELECT\n  UNNEST(ARRAY[MAX(r.end_time), $__timeTo()]) AS time,\n  i.name AS metric,\n  0 AS value\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\nGROUP BY i.name\nHAVING MAX(r.end_time) < $__timeTo()\n\nORDER BY time\n"
                       }
                     },
                     "refId": "A",
@@ -910,7 +738,8 @@
                     ]
                   },
                   "color": {
-                    "mode": "thresholds"
+                    "mode": "fixed",
+                    "fixedColor": "#b0b0b0"
                   },
                   "custom": {
                     "fillOpacity": 80,
@@ -1009,6 +838,10 @@
                       {
                         "id": "custom.align",
                         "value": "left"
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 80
                       }
                     ]
                   },
@@ -1018,6 +851,10 @@
                       "options": "Ready"
                     },
                     "properties": [
+                      {
+                        "id": "custom.width",
+                        "value": 130
+                      },
                       {
                         "id": "unit",
                         "value": "percent"
@@ -1077,6 +914,10 @@
                       {
                         "id": "decimals",
                         "value": 1
+                      },
+                      {
+                        "id": "custom.width",
+                        "value": 80
                       }
                     ]
                   },
@@ -1234,11 +1075,11 @@
                     "properties": [
                       {
                         "id": "unit",
-                        "value": "dateTimeAsLocal"
+                        "value": "dateTimeAsIso"
                       },
                       {
                         "id": "custom.width",
-                        "value": 170
+                        "value": 155
                       }
                     ]
                   },
@@ -1250,11 +1091,11 @@
                     "properties": [
                       {
                         "id": "unit",
-                        "value": "dateTimeAsLocal"
+                        "value": "dateTimeAsIso"
                       },
                       {
                         "id": "custom.width",
-                        "value": 170
+                        "value": 155
                       }
                     ]
                   },
@@ -1270,7 +1111,7 @@
                       },
                       {
                         "id": "custom.width",
-                        "value": 100
+                        "value": 90
                       }
                     ]
                   },
@@ -1282,7 +1123,7 @@
                     "properties": [
                       {
                         "id": "custom.width",
-                        "value": 100
+                        "value": 80
                       }
                     ]
                   }
@@ -1800,7 +1641,7 @@
                         "x": 0,
                         "y": 4,
                         "width": 24,
-                        "height": 8,
+                        "height": 11,
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-6"
@@ -1839,8 +1680,8 @@
                       "spec": {
                         "x": 0,
                         "y": 8,
-                        "width": 10,
-                        "height": 8,
+                        "width": 24,
+                        "height": 7,
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-8"
@@ -1850,9 +1691,9 @@
                     {
                       "kind": "GridLayoutItem",
                       "spec": {
-                        "x": 10,
-                        "y": 8,
-                        "width": 14,
+                        "x": 0,
+                        "y": 15,
+                        "width": 24,
                         "height": 8,
                         "element": {
                           "kind": "ElementReference",

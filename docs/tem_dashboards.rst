@@ -28,9 +28,10 @@ Current health and ready states of all active instruments. Data is imported in b
 logs most parameters only when they change, so the values are the last known ones.
 
 - Instruments, reporting (data under 2 h old), ready now, age of the oldest data and the number of alerts
-- Health matrix: last data, server, vacuum, FEG, HT, LN2 dewar levels, hottest lens coil and detector availability
-  (Falcon, Ceta, EF-CCD), colored by severity. An instrument without data for 2 h is grey. Click a cell to open
-  the module dashboard
+- Health matrix: one row per module (server, last data, vacuum, source, high tension, motion, column, autoloader,
+  detectors)
+  and one column per instrument from the latest values, colored by the worst state of the module. The text says
+  OK or what is not ok (e.g. EF-CCD down). An instrument without data for 2 h is grey
 - Ready states: timeline of acquiring, ready, cryo cycle, not ready, off and no data periods. Ready means server on,
   FEG Operate, HT On and All Vacuum
 - Availability: ready time (including cryo cycles) as % of the time with data, and the not ready periods with
