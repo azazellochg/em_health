@@ -7,7 +7,8 @@
    - last_data: time of the last heartbeat. Under 45 min ok, under 2 h warning, older critical
    - server: Server Value. 1 ok, else critical
    - vacuum: VacuumState. All Vacuum (opened or closed) ok, else critical
-   - source: FegState. Operate ok, else critical. Glacios and Tundra also log the extraction mode
+   - source: FegState. Operate ok (and IGPf on for a cold FEG: it stops emission 12 h after its last flash
+     until it is flashed again), else critical. Glacios and Tundra also log the extraction mode
      (Standard/Low) as FegState: only the one displayed as Feg State is used
    - ht: HTTankState. On ok, else critical
    - ht_voltage: HTTankSettingVoltage (stored in V, value in kV), no severity
@@ -37,7 +38,14 @@ CREATE VIEW events.tem_fleet_signals AS
           WHEN lower(component) LIKE '%falcon%' THEN 'falcon'
           WHEN lower(component) LIKE '%ceta%' THEN 'ceta'
           WHEN lower(component) = 'ef-ccd' THEN 'ef_ccd'
-        END AS signal
+        END AS signal,
+        -- a cold FEG (FegState has a Flashing member) stops emission 12 h after its last flash and waits in
+        -- IGPf on until it is flashed again: not a fault, it counts as Operate
+        EXISTS (
+          SELECT 1
+          FROM events.enum_values e
+          WHERE e.instrument_id = p.instrument_id AND e.enum_id = p.enum_id AND e.member_name = 'Flashing'
+        ) AS cold_feg
       FROM
         events.parameters p
       WHERE
@@ -58,6 +66,7 @@ CREATE VIEW events.tem_fleet_signals AS
         sp.instrument_id,
         sp.signal,
         sp.param_name,
+        sp.cold_feg,
         d.time,
         d.value_num,
         e.member_name
@@ -83,6 +92,7 @@ CREATE VIEW events.tem_fleet_signals AS
         instrument_id,
         signal,
         param_name,
+        cold_feg,
         time,
         CASE signal
           WHEN 'lens_temp' THEN value_num - 273.15
@@ -113,7 +123,8 @@ CREATE VIEW events.tem_fleet_signals AS
             CASE WHEN label IN ('All Vacuum [Closed]', 'AllVacuumColumnValvesClosed', 'AllVacuum_LinersClosed',
                                 'All Vacuum [Opened]', 'AllVacuumColumnValvesOpened', 'AllVacuum_LinersOpened')
                  THEN 'ok' ELSE 'critical' END
-          WHEN signal = 'source' THEN CASE WHEN label = 'Operate' THEN 'ok' ELSE 'critical' END
+          WHEN signal = 'source' THEN
+            CASE WHEN label = 'Operate' OR (cold_feg AND label = 'IGPf on') THEN 'ok' ELSE 'critical' END
           WHEN signal = 'ht' THEN CASE WHEN label = 'On' THEN 'ok' ELSE 'critical' END
           WHEN signal IN ('ln2_column', 'ln2_autoloader') THEN
             CASE WHEN value < 0 THEN 'unknown'

@@ -1,6 +1,6 @@
 /* Create a materialized view of TEM ready periods for the fleet overview. An instrument is ready when its
-   server is on (outside em_off), FegState is Operate, HTTankState is On and VacuumState is All Vacuum
-   (opened or closed). The states are logged when they change (and on most instruments hourly): a value holds
+   server is on (outside em_off), FegState is Operate (or IGPf on for a cold FEG), HTTankState is On and
+   VacuumState is All Vacuum (opened or closed). The states are logged when they change (and on most instruments hourly): a value holds
    until the next point. state is:
    - acquiring: ready during an EPU or Tomo session (sessions are refreshed every 12 h, so the last hours
      can show ready instead)
@@ -10,8 +10,8 @@
    - not ready: the server is on but a condition fails. A failure shorter than 3 min is ignored:
      VacuumState passes through Busy for a few seconds around valve operations, hundreds of times a month,
      and a cold FEG flash cycle (Stopping Emission, Flashing, Ramping) takes up to about 2.5 min.
-     reason lists the failing states that lasted at least 3 min, e.g. 'FEG: IGPf on' for a cold FEG that
-     went to sleep (not the flash cycle that wakes it up). It is empty before the first point of a state
+     reason lists the failing states that lasted at least 3 min, e.g. 'FEG: Off' (not the short states
+     around it). It is empty before the first point of a state
      parameter and for a short restart (a few minutes, each state under 3 min)
    - off, no data: the em_off periods (off and down)
    The periods run from the first to the last server heartbeat of each instrument. An em_off period still
@@ -29,7 +29,14 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
           WHEN 'fegstate' THEN 'FEG'
           WHEN 'httankstate' THEN 'HT'
           ELSE 'server'
-        END AS signal
+        END AS signal,
+        -- a cold FEG (FegState has a Flashing member) stops emission 12 h after its last flash and waits in
+        -- IGPf on until it is flashed again: not a fault, it counts as Operate
+        EXISTS (
+          SELECT 1
+          FROM events.enum_values e
+          WHERE e.instrument_id = p.instrument_id AND e.enum_id = p.enum_id AND e.member_name = 'Flashing'
+        ) AS cold_feg
       FROM
         events.parameters p
       WHERE
@@ -77,7 +84,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
           WHEN 'Vacuum' THEN e.member_name IN ('All Vacuum [Closed]', 'AllVacuumColumnValvesClosed',
                                                'AllVacuum_LinersClosed', 'All Vacuum [Opened]',
                                                'AllVacuumColumnValvesOpened', 'AllVacuum_LinersOpened')
-          WHEN 'FEG' THEN e.member_name = 'Operate'
+          WHEN 'FEG' THEN e.member_name = 'Operate' OR (sp.cold_feg AND e.member_name = 'IGPf on')
           WHEN 'HT' THEN e.member_name = 'On'
         END IS TRUE AS ok
       FROM
