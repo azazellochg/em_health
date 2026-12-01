@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "8f2c6a1e-3b7d-4e59-9c40-5d1a7e0b2f63",
-    "generation": 8,
-    "creationTimestamp": "2026-12-01T13:19:46Z",
+    "generation": 2,
+    "creationTimestamp": "2026-12-01T15:26:16Z",
     "labels": {},
     "annotations": {}
   },
@@ -70,10 +70,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -202,10 +198,6 @@
                         "format": "table",
                         "rawQuery": true,
                         "rawSql": "-- time in each state in the time range, one slice per state\nWITH clipped AS (\n  SELECT\n    r.instrument_id,\n    r.state,\n    EXTRACT(EPOCH FROM LEAST(r.end_time, $__timeTo()) - GREATEST(r.start_time, $__timeFrom())) AS seconds\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  CASE c.state\n    WHEN 'ready' THEN 'Ready (idle)'\n    WHEN 'acquiring' THEN 'Acquiring'\n    WHEN 'cryo cycle' THEN 'Cryo cycle'\n    WHEN 'not ready' THEN 'Not ready'\n    WHEN 'off' THEN 'Off'\n    ELSE 'No data'\n  END AS \"State\",\n  SUM(c.seconds) AS \"Time\"\nFROM clipped c\nWHERE c.instrument_id = $instrument\nGROUP BY c.state\nORDER BY ARRAY_POSITION(ARRAY['acquiring', 'ready', 'cryo cycle', 'not ready', 'off', 'no data'], c.state)\n"
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -400,10 +392,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -467,6 +455,102 @@
           }
         }
       },
+      "panel-17": {
+        "kind": "Panel",
+        "spec": {
+          "id": 17,
+          "title": "$instrument",
+          "description": "",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "SELECT\n  AVG(daily_cartridge_count) AS \"cartridges/day\",\n  SUM(daily_cartridge_count) AS \"total cartridges\",\n  AVG(daily_cassette_count) AS \"cassettes/day\",\n  SUM(daily_cassette_count) AS \"total cassettes\"\nFROM load_counters_daily\nWHERE $__timeFilter(day)\n  AND instrument_id = $instrument\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "colorMode": "none",
+                "graphMode": "none",
+                "justifyMode": "center",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [],
+                  "fields": "",
+                  "values": true
+                },
+                "showPercentChange": false,
+                "text": {
+                  "valueSize": 80
+                },
+                "textMode": "value_and_name",
+                "wideLayout": false
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "decimals": 0,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "fixed"
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
       "panel-6": {
         "kind": "Panel",
         "spec": {
@@ -507,10 +591,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -690,10 +770,6 @@
                         "format": "time_series",
                         "rawQuery": true,
                         "rawSql": "-- tem_ready_states ends at the last server heartbeat (refreshed every 30 min): no data after it\nWITH periods AS (\n  SELECT\n    r.instrument_id,\n    r.start_time,\n    r.end_time,\n    CASE r.state WHEN 'cryo cycle' THEN 5 WHEN 'acquiring' THEN 4 WHEN 'ready' THEN 3 WHEN 'not ready' THEN 2 WHEN 'off' THEN 1 ELSE 0 END AS state\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  GREATEST(p.start_time, $__timeFrom()) AS time,\n  i.name AS metric,\n  p.state AS value\nFROM periods p\nJOIN instruments i\n  ON i.id = p.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n\nUNION ALL\n\n-- no data from the last period to the end of the time range (a row at both ends: Grafana extends only the\n-- last row of the frame)\nSELECT\n  UNNEST(ARRAY[MAX(r.end_time), $__timeTo()]) AS time,\n  i.name AS metric,\n  0 AS value\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\nGROUP BY i.name\nHAVING MAX(r.end_time) < $__timeTo()\n\nORDER BY time\n"
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -837,10 +913,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -955,10 +1027,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -1154,7 +1222,7 @@
                         "x": 0,
                         "y": 2,
                         "width": 24,
-                        "height": 7,
+                        "height": 5,
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-15"
@@ -1171,7 +1239,7 @@
                       "kind": "GridLayoutItem",
                       "spec": {
                         "x": 0,
-                        "y": 9,
+                        "y": 7,
                         "width": 24,
                         "height": 8,
                         "element": {
@@ -1184,12 +1252,42 @@
                       "kind": "GridLayoutItem",
                       "spec": {
                         "x": 0,
-                        "y": 17,
+                        "y": 15,
                         "width": 24,
                         "height": 8,
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-9"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "kind": "RowsLayoutRow",
+            "spec": {
+              "title": "Autoloader counters",
+              "collapse": false,
+              "layout": {
+                "kind": "AutoGridLayout",
+                "spec": {
+                  "maxColumnCount": 6,
+                  "columnWidthMode": "narrow",
+                  "rowHeightMode": "standard",
+                  "items": [
+                    {
+                      "kind": "AutoGridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-17"
+                        },
+                        "repeat": {
+                          "mode": "variable",
+                          "value": "instrument"
                         }
                       }
                     }
@@ -1310,10 +1408,6 @@
                 ],
                 "limit": 50
               }
-            },
-            "labels": {
-              "grafana.app/export-label": "grafana-postgresql-datasource-1",
-              "grafana.app/export-datasource-name": "tem"
             }
           },
           "regex": "",
