@@ -21,7 +21,8 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.vacuum_state_daily AS
       FROM
         events.enum_values e
         JOIN vacuum_param vp
-          ON e.enum_id = vp.enum_id
+          ON e.instrument_id = vp.instrument_id
+          AND e.enum_id = vp.enum_id
     ),
 
     -- filter all vacuum states to get durations of 3 states above
