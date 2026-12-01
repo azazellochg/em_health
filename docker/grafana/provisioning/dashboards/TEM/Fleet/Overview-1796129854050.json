@@ -48,11 +48,14 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
+                      "datasource": {
+                        "name": "hm-tem"
+                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  COUNT(*) FILTER (\n    WHERE\n      i.is_active\n  ) || ' / ' || COUNT(*) AS \"Active\",\n  COUNT(*) FILTER (\n    WHERE\n      i.is_active\n      AND s.severity = 'warning'\n  ) AS \"Warnings\",\n  COUNT(*) FILTER (\n    WHERE\n      i.is_active\n      AND s.severity = 'critical'\n  ) AS \"Critical\"\nFROM\n  instruments i\n  LEFT JOIN tem_fleet_signals s ON s.instrument_id = i.id\n  AND s.signal = 'last_data'",
+                        "rawSql": "SELECT\n  COUNT(*) FILTER (\n    WHERE\n      i.is_active\n  ) || ' / ' || COUNT(*) AS \"Active\",\n  COUNT(*) FILTER (\n    WHERE\n      i.is_active\n      AND i.id IN ($instrument)\n      AND s.severity = 'warning'\n  ) AS \"Warnings\",\n  COUNT(*) FILTER (\n    WHERE\n      i.is_active\n      AND i.id IN ($instrument)\n      AND s.severity = 'critical'\n  ) AS \"Critical\"\nFROM\n  instruments i\n  LEFT JOIN tem_fleet_signals s ON s.instrument_id = i.id\n  AND s.signal = 'last_data'",
                         "sql": {
                           "columns": [
                             {
@@ -193,6 +196,9 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
+                      "datasource": {
+                        "name": "hm-tem"
+                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
@@ -370,6 +376,9 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
+                      "datasource": {
+                        "name": "hm-tem"
+                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
@@ -473,11 +482,14 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
+                      "datasource": {
+                        "name": "hm-tem"
+                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- one cell per module and instrument (tem_fleet_signals, latest values only): 'severity|text', the worst severity of\n-- the module's signals and OK or what is not ok. The panel turns the rows into a module x instrument grid\nWITH ranks (severity, rank) AS (\n  VALUES\n    ('ok', 1),\n    ('caution', 2),\n    ('warning', 3),\n    ('critical', 4),\n    ('unknown', 5)\n)\nSELECT\n  s.module AS \"Module\",\n  i.name AS \"Instrument\",\n  (\n    ARRAY_AGG(\n      s.severity\n      ORDER BY\n        r.rank DESC\n    )\n  ) [1] || '|' || COALESCE(\n    STRING_AGG(DISTINCT s.detail, ', ') FILTER (\n      WHERE\n        s.detail IS NOT NULL\n    ),\n    'OK'\n  ) AS \"Status\"\nFROM\n  tem_fleet_signals s\n  JOIN instruments i ON i.id = s.instrument_id\n  JOIN ranks r ON r.severity = s.severity\nWHERE\n  i.is_active\nGROUP BY\n  s.module,\n  i.name\nORDER BY\n  ARRAY_POSITION(\n    ARRAY ['Last data', 'Server', 'Vacuum', 'Source', 'High Tension', 'Motion', 'Column', 'Autoloader',\n                       'Detectors'],\n    s.module\n  ),\n  i.name",
+                        "rawSql": "-- one cell per module and instrument (tem_fleet_signals, latest values only): 'severity|text', the worst severity of\n-- the module's signals and OK or what is not ok. The panel turns the rows into a module x instrument grid\nWITH ranks (severity, rank) AS (\n  VALUES\n    ('ok', 1),\n    ('caution', 2),\n    ('warning', 3),\n    ('critical', 4),\n    ('unknown', 5)\n)\nSELECT\n  s.module AS \"Module\",\n  i.name AS \"Instrument\",\n  (\n    ARRAY_AGG(\n      s.severity\n      ORDER BY\n        r.rank DESC\n    )\n  ) [1] || '|' || COALESCE(\n    STRING_AGG(DISTINCT s.detail, ', ') FILTER (\n      WHERE\n        s.detail IS NOT NULL\n    ),\n    'OK'\n  ) AS \"Status\"\nFROM\n  tem_fleet_signals s\n  JOIN instruments i ON i.id = s.instrument_id\n  JOIN ranks r ON r.severity = s.severity\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nGROUP BY\n  s.module,\n  i.name\nORDER BY\n  ARRAY_POSITION(\n    ARRAY ['Last data', 'Server', 'Vacuum', 'Source', 'High Tension', 'Motion', 'Column', 'Autoloader',\n                       'Detectors'],\n    s.module\n  ),\n  i.name",
                         "sql": {
                           "columns": [
                             {
@@ -670,11 +682,14 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
+                      "datasource": {
+                        "name": "hm-tem"
+                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "-- tem_ready_states ends at the last server heartbeat (refreshed every 30 min): no data after it\nWITH periods AS (\n  SELECT\n    r.instrument_id,\n    r.start_time,\n    r.end_time,\n    CASE r.state WHEN 'cryo cycle' THEN 5 WHEN 'acquiring' THEN 4 WHEN 'ready' THEN 3 WHEN 'not ready' THEN 2 WHEN 'off' THEN 1 ELSE 0 END AS state\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  GREATEST(p.start_time, $__timeFrom()) AS time,\n  i.name AS metric,\n  p.state AS value\nFROM periods p\nJOIN instruments i\n  ON i.id = p.instrument_id\nWHERE i.is_active\n\nUNION ALL\n\n-- no data from the last period to the end of the time range (a row at both ends: Grafana extends only the\n-- last row of the frame)\nSELECT\n  UNNEST(ARRAY[MAX(r.end_time), $__timeTo()]) AS time,\n  i.name AS metric,\n  0 AS value\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\nGROUP BY i.name\nHAVING MAX(r.end_time) < $__timeTo()\n\nORDER BY time\n"
+                        "rawSql": "-- tem_ready_states ends at the last server heartbeat (refreshed every 30 min): no data after it\nWITH periods AS (\n  SELECT\n    r.instrument_id,\n    r.start_time,\n    r.end_time,\n    CASE r.state WHEN 'cryo cycle' THEN 5 WHEN 'acquiring' THEN 4 WHEN 'ready' THEN 3 WHEN 'not ready' THEN 2 WHEN 'off' THEN 1 ELSE 0 END AS state\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  GREATEST(p.start_time, $__timeFrom()) AS time,\n  i.name AS metric,\n  p.state AS value\nFROM periods p\nJOIN instruments i\n  ON i.id = p.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n\nUNION ALL\n\n-- no data from the last period to the end of the time range (a row at both ends: Grafana extends only the\n-- last row of the frame)\nSELECT\n  UNNEST(ARRAY[MAX(r.end_time), $__timeTo()]) AS time,\n  i.name AS metric,\n  0 AS value\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\nGROUP BY i.name\nHAVING MAX(r.end_time) < $__timeTo()\n\nORDER BY time\n"
                       }
                     },
                     "refId": "A",
@@ -796,6 +811,9 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
+                      "datasource": {
+                        "name": "hm-tem"
+                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
@@ -910,11 +928,14 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
+                      "datasource": {
+                        "name": "hm-tem"
+                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- not ready periods of at least 5 min\nSELECT\n  i.name AS \"Instrument\",\n  r.start_time AS \"Start\",\n  r.end_time AS \"End\",\n  EXTRACT(EPOCH FROM r.end_time - r.start_time) AS \"Duration\",\n  r.reason AS \"Failing states\"\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND r.state = 'not ready'\n  AND r.end_time - r.start_time >= '5 minutes'::INTERVAL\n  AND r.start_time < $__timeTo()\n  AND r.end_time > $__timeFrom()\nORDER BY r.start_time DESC\n",
+                        "rawSql": "-- not ready periods of at least 5 min\nSELECT\n  i.name AS \"Instrument\",\n  r.start_time AS \"Start\",\n  r.end_time AS \"End\",\n  EXTRACT(EPOCH FROM r.end_time - r.start_time) AS \"Duration\",\n  r.reason AS \"Failing states\"\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n  AND r.state = 'not ready'\n  AND r.end_time - r.start_time >= '5 minutes'::INTERVAL\n  AND r.start_time < $__timeTo()\n  AND r.end_time > $__timeFrom()\nORDER BY r.start_time DESC\n",
                         "sql": {
                           "columns": [
                             {
@@ -1108,10 +1129,16 @@
                         "x": 0,
                         "y": 0,
                         "width": 24,
-                        "height": 5,
+                        "height": 3,
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-8"
+                        },
+                        "repeat": {
+                          "mode": "variable",
+                          "value": "instrument",
+                          "direction": "h",
+                          "maxPerRow": 6
                         }
                       }
                     },
@@ -1119,7 +1146,7 @@
                       "kind": "GridLayoutItem",
                       "spec": {
                         "x": 0,
-                        "y": 5,
+                        "y": 3,
                         "width": 24,
                         "height": 7,
                         "element": {
@@ -1138,7 +1165,7 @@
                       "kind": "GridLayoutItem",
                       "spec": {
                         "x": 0,
-                        "y": 12,
+                        "y": 10,
                         "width": 24,
                         "height": 8,
                         "element": {
@@ -1151,7 +1178,7 @@
                       "kind": "GridLayoutItem",
                       "spec": {
                         "x": 0,
-                        "y": 20,
+                        "y": 18,
                         "width": 24,
                         "height": 8,
                         "element": {
@@ -1243,24 +1270,31 @@
         "spec": {
           "name": "instrument",
           "current": {
-            "text": "",
-            "value": ""
+            "text": [
+              "All"
+            ],
+            "value": [
+              "$__all"
+            ]
           },
-          "hide": "hideVariable",
+          "hide": "dontHide",
           "refresh": "onDashboardLoad",
           "skipUrlSync": false,
           "query": {
             "kind": "DataQuery",
             "group": "grafana-postgresql-datasource",
             "version": "v0",
+            "datasource": {
+              "name": "hm-tem"
+            },
             "spec": {
-              "__legacyStringValue": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n"
+              "__legacyStringValue": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n"
             }
           },
           "regex": "",
           "regexApplyTo": "value",
           "sort": "alphabeticalAsc",
-          "definition": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
+          "definition": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
           "options": [],
           "multi": true,
           "includeAll": true,

@@ -35,6 +35,8 @@ Version 0.1a13
 * fix tem_cryocycles: a column cycle (Column, Microscope) ended when the cryo cycle duration counter stopped, which measures only the warm-up (about 2 h). It now ends when the vacuum leaves the conditioning that follows (TMPmOnColumn, ColumnConditioning), often 4 h or 12 h after the start. Autoloader and CLS cycles are unchanged
 * new TEM Fleet overview dashboard (replaces the old one): health matrix (modules x instruments from the latest values, colored by the worst state of each module, with OK or what is not ok), ready states timeline, uptime gauges and state pie charts, not ready periods
 * TEM dashboards moved into Fleet, System and Modules subfolders, each dashboard has a dropdown menu per subfolder (tags fleet, system, module). The old Fleet overview is renamed Specimen & data throughput
+* TEM Fleet overview: the instrument variable is shown and filters all panels (the Active count stays over all instruments)
+* TEM dashboards: the hidden sourceTEM datasource variable is removed, all queries point to the tem datasource uid (hm-tem)
 
 
 Version 0.1a12
