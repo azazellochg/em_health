@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "8f2c6a1e-3b7d-4e59-9c40-5d1a7e0b2f63",
-    "generation": 2,
-    "creationTimestamp": "2026-12-01T12:53:48Z",
+    "generation": 8,
+    "creationTimestamp": "2026-12-01T13:19:46Z",
     "labels": {},
     "annotations": {}
   },
@@ -48,9 +48,6 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
-                      "datasource": {
-                        "name": "hm-tem"
-                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
@@ -73,6 +70,10 @@
                           ],
                           "limit": 50
                         }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -182,7 +183,7 @@
         "kind": "Panel",
         "spec": {
           "id": 15,
-          "title": "${instrument:text}",
+          "title": "",
           "description": "Time spent in each state in the time range. Acquiring: an EPU or Tomo session. Ready (idle): ready without a session.",
           "links": [],
           "data": {
@@ -196,14 +197,15 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
-                      "datasource": {
-                        "name": "hm-tem"
-                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
                         "rawSql": "-- time in each state in the time range, one slice per state\nWITH clipped AS (\n  SELECT\n    r.instrument_id,\n    r.state,\n    EXTRACT(EPOCH FROM LEAST(r.end_time, $__timeTo()) - GREATEST(r.start_time, $__timeFrom())) AS seconds\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  CASE c.state\n    WHEN 'ready' THEN 'Ready (idle)'\n    WHEN 'acquiring' THEN 'Acquiring'\n    WHEN 'cryo cycle' THEN 'Cryo cycle'\n    WHEN 'not ready' THEN 'Not ready'\n    WHEN 'off' THEN 'Off'\n    ELSE 'No data'\n  END AS \"State\",\n  SUM(c.seconds) AS \"Time\"\nFROM clipped c\nWHERE c.instrument_id = $instrument\nGROUP BY c.state\nORDER BY ARRAY_POSITION(ARRAY['acquiring', 'ready', 'cryo cycle', 'not ready', 'off', 'no data'], c.state)\n"
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -376,9 +378,6 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
-                      "datasource": {
-                        "name": "hm-tem"
-                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
@@ -401,6 +400,10 @@
                           ],
                           "limit": 50
                         }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -482,9 +485,6 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
-                      "datasource": {
-                        "name": "hm-tem"
-                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
@@ -507,6 +507,10 @@
                           ],
                           "limit": 50
                         }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -630,8 +634,7 @@
                   "custom": {
                     "align": "center",
                     "cellOptions": {
-                      "mode": "basic",
-                      "type": "color-background"
+                      "type": "pill"
                     },
                     "footer": {
                       "reducers": []
@@ -682,14 +685,15 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
-                      "datasource": {
-                        "name": "hm-tem"
-                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
                         "rawSql": "-- tem_ready_states ends at the last server heartbeat (refreshed every 30 min): no data after it\nWITH periods AS (\n  SELECT\n    r.instrument_id,\n    r.start_time,\n    r.end_time,\n    CASE r.state WHEN 'cryo cycle' THEN 5 WHEN 'acquiring' THEN 4 WHEN 'ready' THEN 3 WHEN 'not ready' THEN 2 WHEN 'off' THEN 1 ELSE 0 END AS state\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  GREATEST(p.start_time, $__timeFrom()) AS time,\n  i.name AS metric,\n  p.state AS value\nFROM periods p\nJOIN instruments i\n  ON i.id = p.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n\nUNION ALL\n\n-- no data from the last period to the end of the time range (a row at both ends: Grafana extends only the\n-- last row of the frame)\nSELECT\n  UNNEST(ARRAY[MAX(r.end_time), $__timeTo()]) AS time,\n  i.name AS metric,\n  0 AS value\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\nGROUP BY i.name\nHAVING MAX(r.end_time) < $__timeTo()\n\nORDER BY time\n"
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -797,7 +801,7 @@
         "kind": "Panel",
         "spec": {
           "id": 8,
-          "title": "Uptime",
+          "title": "${instrument:text}",
           "description": "Ready (including acquiring and cryo cycles) as % of the time with data: no data periods are not counted",
           "links": [],
           "data": {
@@ -811,9 +815,6 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
-                      "datasource": {
-                        "name": "hm-tem"
-                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
@@ -836,6 +837,10 @@
                           ],
                           "limit": 50
                         }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -874,7 +879,7 @@
                 },
                 "showUnfilled": true,
                 "sizing": "auto",
-                "textMode": "value_and_name",
+                "textMode": "value",
                 "valueMode": "text"
               },
               "fieldConfig": {
@@ -928,9 +933,6 @@
                       "kind": "DataQuery",
                       "group": "grafana-postgresql-datasource",
                       "version": "v0",
-                      "datasource": {
-                        "name": "hm-tem"
-                      },
                       "spec": {
                         "editorMode": "code",
                         "format": "table",
@@ -953,6 +955,10 @@
                           ],
                           "limit": 50
                         }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -1117,7 +1123,7 @@
           {
             "kind": "RowsLayoutRow",
             "spec": {
-              "title": "KPI over time",
+              "title": "Uptime over time period",
               "collapse": false,
               "layout": {
                 "kind": "GridLayout",
@@ -1129,7 +1135,7 @@
                         "x": 0,
                         "y": 0,
                         "width": 24,
-                        "height": 3,
+                        "height": 2,
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-8"
@@ -1146,7 +1152,7 @@
                       "kind": "GridLayoutItem",
                       "spec": {
                         "x": 0,
-                        "y": 3,
+                        "y": 2,
                         "width": 24,
                         "height": 7,
                         "element": {
@@ -1165,7 +1171,7 @@
                       "kind": "GridLayoutItem",
                       "spec": {
                         "x": 0,
-                        "y": 10,
+                        "y": 9,
                         "width": 24,
                         "height": 8,
                         "element": {
@@ -1178,7 +1184,7 @@
                       "kind": "GridLayoutItem",
                       "spec": {
                         "x": 0,
-                        "y": 18,
+                        "y": 17,
                         "width": 24,
                         "height": 8,
                         "element": {
@@ -1270,12 +1276,8 @@
         "spec": {
           "name": "instrument",
           "current": {
-            "text": [
-              "All"
-            ],
-            "value": [
-              "$__all"
-            ]
+            "text": "",
+            "value": ""
           },
           "hide": "dontHide",
           "refresh": "onDashboardLoad",
@@ -1284,17 +1286,40 @@
             "kind": "DataQuery",
             "group": "grafana-postgresql-datasource",
             "version": "v0",
-            "datasource": {
-              "name": "hm-tem"
-            },
             "spec": {
-              "__legacyStringValue": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n"
+              "editorMode": "code",
+              "format": "table",
+              "query": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
+              "rawQuery": true,
+              "rawSql": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
+              "refId": "SQLVariableQueryEditor-VariableQuery",
+              "sql": {
+                "columns": [
+                  {
+                    "parameters": [],
+                    "type": "function"
+                  }
+                ],
+                "groupBy": [
+                  {
+                    "property": {
+                      "type": "string"
+                    },
+                    "type": "groupBy"
+                  }
+                ],
+                "limit": 50
+              }
+            },
+            "labels": {
+              "grafana.app/export-label": "grafana-postgresql-datasource-1",
+              "grafana.app/export-datasource-name": "tem"
             }
           },
           "regex": "",
           "regexApplyTo": "value",
           "sort": "alphabeticalAsc",
-          "definition": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
+          "definition": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
           "options": [],
           "multi": true,
           "includeAll": true,
