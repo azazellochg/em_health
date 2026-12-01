@@ -35,7 +35,7 @@
         "spec": {
           "id": 14,
           "title": "Instruments",
-          "description": "",
+          "description": "Active: active out of all instruments. Warnings, Critical: the total number of warning and critical signals of the selected instruments (latest values, as in the health matrix). An instrument with no data for 2 h counts one critical (Last data), its other signals are unknown",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -52,7 +52,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  COUNT(*) FILTER (\n    WHERE\n      i.is_active\n  ) || ' / ' || COUNT(*) AS \"Active\",\n  COUNT(*) FILTER (\n    WHERE\n      i.is_active\n      AND i.id IN ($instrument)\n      AND s.severity = 'warning'\n  ) AS \"Warnings\",\n  COUNT(*) FILTER (\n    WHERE\n      i.is_active\n      AND i.id IN ($instrument)\n      AND s.severity = 'critical'\n  ) AS \"Critical\"\nFROM\n  instruments i\n  LEFT JOIN tem_fleet_signals s ON s.instrument_id = i.id\n  AND s.signal = 'last_data'",
+                        "rawSql": "-- Active: active out of all instruments. Warnings, Critical: the number of warning and critical signals\n-- (tem_fleet_signals, latest values) of the selected instruments, summed over all of them\nSELECT\n  (\n    SELECT\n      COUNT(*) FILTER (\n        WHERE\n          is_active\n      ) || ' / ' || COUNT(*)\n    FROM\n      instruments\n  ) AS \"Active\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'warning'\n  ) AS \"Warnings\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'critical'\n  ) AS \"Critical\"\nFROM\n  tem_fleet_signals s\n  JOIN instruments i ON i.id = s.instrument_id\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\n",
                         "sql": {
                           "columns": [
                             {
