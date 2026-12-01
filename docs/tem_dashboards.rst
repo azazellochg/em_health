@@ -34,6 +34,14 @@ Service info
 
 Table of all active instruments: name, serial number, model, product family, server IP and Data Services version
 
+Latest values (whatever the time range) of the selected instruments:
+
+- FEG operate time in hours and years. The counter restarts from 0 at each FEG start, except on a cold FEG
+- Total lifetime of the ion getter pumps in years
+- Falcon accumulated dose: per pixel (Falcon EC) and mean over 128x128 px subareas
+- Total cartridge and cassette loads, sample transfers on the Tundra
+- Power-on time of the microscope PC disks in years
+
 System
 ^^^^^^
 
