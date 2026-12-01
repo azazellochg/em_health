@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "8f2c6a1e-3b7d-4e59-9c40-5d1a7e0b2f63",
-    "generation": 14,
-    "creationTimestamp": "2026-12-01T12:09:59Z",
+    "generation": 2,
+    "creationTimestamp": "2026-12-01T12:53:48Z",
     "labels": {},
     "annotations": {}
   },
@@ -28,7 +28,6 @@
       }
     ],
     "cursorSync": "Off",
-    "description": "Current health and ready states of all TEMs",
     "editable": true,
     "elements": {
       "panel-14": {
@@ -199,10 +198,6 @@
                         "format": "table",
                         "rawQuery": true,
                         "rawSql": "-- time in each state in the time range, one slice per state\nWITH clipped AS (\n  SELECT\n    r.instrument_id,\n    r.state,\n    EXTRACT(EPOCH FROM LEAST(r.end_time, $__timeTo()) - GREATEST(r.start_time, $__timeFrom())) AS seconds\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  CASE c.state\n    WHEN 'ready' THEN 'Ready (idle)'\n    WHEN 'acquiring' THEN 'Acquiring'\n    WHEN 'cryo cycle' THEN 'Cryo cycle'\n    WHEN 'not ready' THEN 'Not ready'\n    WHEN 'off' THEN 'Off'\n    ELSE 'No data'\n  END AS \"State\",\n  SUM(c.seconds) AS \"Time\"\nFROM clipped c\nWHERE c.instrument_id = $instrument\nGROUP BY c.state\nORDER BY ARRAY_POSITION(ARRAY['acquiring', 'ready', 'cryo cycle', 'not ready', 'off', 'no data'], c.state)\n"
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -397,10 +392,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -504,10 +495,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -688,10 +675,6 @@
                         "format": "time_series",
                         "rawQuery": true,
                         "rawSql": "-- tem_ready_states ends at the last server heartbeat (refreshed every 30 min): no data after it\nWITH periods AS (\n  SELECT\n    r.instrument_id,\n    r.start_time,\n    r.end_time,\n    CASE r.state WHEN 'cryo cycle' THEN 5 WHEN 'acquiring' THEN 4 WHEN 'ready' THEN 3 WHEN 'not ready' THEN 2 WHEN 'off' THEN 1 ELSE 0 END AS state\n  FROM tem_ready_states r\n  WHERE r.start_time < $__timeTo()\n    AND r.end_time > $__timeFrom()\n)\nSELECT\n  GREATEST(p.start_time, $__timeFrom()) AS time,\n  i.name AS metric,\n  p.state AS value\nFROM periods p\nJOIN instruments i\n  ON i.id = p.instrument_id\nWHERE i.is_active\n\nUNION ALL\n\n-- no data from the last period to the end of the time range (a row at both ends: Grafana extends only the\n-- last row of the frame)\nSELECT\n  UNNEST(ARRAY[MAX(r.end_time), $__timeTo()]) AS time,\n  i.name AS metric,\n  0 AS value\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\nGROUP BY i.name\nHAVING MAX(r.end_time) < $__timeTo()\n\nORDER BY time\n"
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -835,10 +818,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -953,10 +932,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -1195,13 +1170,13 @@
     },
     "links": [
       {
-        "title": "Overviews",
+        "title": "Fleet",
         "type": "dashboards",
         "icon": "external link",
         "tooltip": "",
         "url": "",
         "tags": [
-          "overview",
+          "fleet",
           "tem"
         ],
         "asDropdown": true,
@@ -1210,7 +1185,22 @@
         "keepTime": true
       },
       {
-        "title": "System modules",
+        "title": "System",
+        "type": "dashboards",
+        "icon": "external link",
+        "tooltip": "",
+        "url": "",
+        "tags": [
+          "system",
+          "tem"
+        ],
+        "asDropdown": true,
+        "targetBlank": false,
+        "includeVars": false,
+        "keepTime": true
+      },
+      {
+        "title": "Modules",
         "type": "dashboards",
         "icon": "external link",
         "tooltip": "",
@@ -1223,27 +1213,12 @@
         "targetBlank": false,
         "includeVars": false,
         "keepTime": true
-      },
-      {
-        "title": "",
-        "type": "dashboards",
-        "icon": "external link",
-        "tooltip": "",
-        "url": "",
-        "tags": [
-          "dev",
-          "tem"
-        ],
-        "asDropdown": false,
-        "targetBlank": true,
-        "includeVars": false,
-        "keepTime": true
       }
     ],
     "liveNow": false,
     "preload": false,
     "tags": [
-      "overview",
+      "fleet",
       "tem"
     ],
     "timeSettings": {
@@ -1261,7 +1236,7 @@
       "hideTimepicker": false,
       "fiscalYearStartMonth": 0
     },
-    "title": "Fleet overview",
+    "title": "Overview",
     "variables": [
       {
         "kind": "QueryVariable",
@@ -1280,9 +1255,6 @@
             "version": "v0",
             "spec": {
               "__legacyStringValue": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n"
-            },
-            "labels": {
-              "grafana.app/export-label": "grafana-postgresql-datasource-2"
             }
           },
           "regex": "",

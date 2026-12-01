@@ -5,24 +5,14 @@ TEM dashboards
    :local:
    :depth: 2
 
-Overviews
-^^^^^^^^^
+The dashboards are grouped into subfolders of the TEM folder: Fleet (all instruments), System (one or
+several instruments) and Modules. Each dashboard has a dropdown menu for each subfolder.
+
+Fleet
+^^^^^
 
 Fleet overview
 ``````````````
-
-The main overview which compares several key metrics across all active instruments for the last 30 days
-
-- Beam Time: pie chart based on the vacuum state of instrument (column valves open, closed, cryo cycle or TEM off)
-- Utilization: daily average time the instrument spent actively acquiring data with EPU or Tomo
-- Last Cryo Cycle for autoloader and column
-- Specimen Throughput: the number of cartridges and cassettes loaded daily
-- Data Throughput: the number of offloaded movies (both TFS and Gatan cameras) and total data volume (TFS cameras only)
-
-.. image:: /_static/tem/dash-overview.png
-
-Fleet health
-````````````
 
 Current health and ready states of all active instruments. Data is imported in batches (about every 30 min) and HM
 logs most parameters only when they change, so the values are the last known ones.
@@ -34,9 +24,38 @@ logs most parameters only when they change, so the values are the last known one
   OK or what is not ok (e.g. EF-CCD down). An instrument without data for 2 h is grey
 - Ready states: timeline of acquiring, ready, cryo cycle, not ready, off and no data periods. Ready means server on,
   FEG Operate, HT On and All Vacuum
-- Availability: ready time (including cryo cycles) as % of the time with data, and the not ready periods with
-  the states that failed
+- Uptime: ready time (including acquiring and cryo cycles) as % of the time with data, one gauge per instrument,
+  and a pie chart per instrument with the time in each state
+- Downtime: the not ready periods with the states that failed
 - Trends (collapsed): LN2 dewar levels, IGPco pressure, last cryo cycle and FEG operation time
+
+Service info
+````````````
+
+Table of all active instruments: name, serial number, model, product family, server IP and Data Services version
+
+System
+^^^^^^
+
+Specimen & data throughput
+``````````````````````````
+
+Compares several key metrics across the selected instruments for the last 30 days
+
+- Beam Time: pie chart based on the vacuum state of instrument (column valves open, closed, cryo cycle or TEM off)
+- Utilization: daily average time the instrument spent actively acquiring data with EPU or Tomo
+- Last Cryo Cycle for autoloader and column
+- Specimen Throughput: the number of cartridges and cassettes loaded daily
+- Data Throughput: the number of offloaded movies (both TFS and Gatan cameras) and total data volume (TFS cameras only)
+
+.. image:: /_static/tem/dash-overview.png
+
+Data browser
+````````````
+
+Mostly used for visualizing raw data from the database
+
+.. image:: /_static/tem/dash-browser.png
 
 Productivity
 ````````````
@@ -65,13 +84,6 @@ For each Tomo session, we track:
 - Terminated Status (whether the session ended with an error)
 
 .. image:: /_static/tem/dash-prod.png
-
-Alerts
-``````
-
-This dashboard provides instrument summary and recent alerts for each microscope module
-
-.. image:: /_static/tem/dash-alerts.png
 
 Modules
 ^^^^^^^
@@ -171,10 +183,3 @@ For C-FEG we do track extra parameters:
 - beam current
 
 .. image:: /_static/tem/dash-source.png
-
-Data browser
-^^^^^^^^^^^^
-
-Mostly used for visualizing raw data from the database
-
-.. image:: /_static/tem/dash-browser.png
