@@ -102,7 +102,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "WITH target_param AS (\n  SELECT enum_id\n  FROM parameters\n  WHERE instrument_id = $instrument\n    AND param_id = $param\n)\n\nSELECT\n et.enum_id,\n et.name AS enum_name,\n ev.member_name,\n ev.value\nFROM enum_values ev\nJOIN enum_types et ON et.instrument_id = ev.instrument_id AND et.enum_id = ev.enum_id\nWHERE et.instrument_id = $instrument\n  AND (\n    NOT EXISTS (SELECT 1 FROM target_param)\n    OR et.enum_id IN (SELECT enum_id FROM target_param)\n  )\nORDER BY ev.value",
+                        "rawSql": "WITH target_param AS (\n  SELECT enum_id\n  FROM parameters\n  WHERE instrument_id = $instrument\n    AND param_id = $param\n)\n\nSELECT\n et.enum_id,\n et.name AS enum_name,\n ev.member_name,\n ev.value\nFROM enum_values ev\nJOIN enum_types et ON et.enum_id = ev.enum_id\nWHERE et.instrument_id = $instrument\n  AND (\n    NOT EXISTS (SELECT 1 FROM target_param)\n    OR et.enum_id IN (SELECT enum_id FROM target_param)\n  )\nORDER BY ev.value",
                         "sql": {
                           "columns": [
                             {
@@ -505,7 +505,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n    d.time,\n    d.value_num AS \"value\",\n    e.member_name AS \"enumeration\"\nFROM data d\nLEFT JOIN enum_values e\n  ON e.instrument_id = d.instrument_id\n AND e.enum_id = (SELECT enum_id FROM parameters WHERE instrument_id = $instrument AND param_id = $param)\n AND e.value = d.value_num\nWHERE d.instrument_id = $instrument\n  AND d.param_id = $param\n  AND $__timeFilter(d.time)\nORDER BY d.time;\n",
+                        "rawSql": "SELECT\n    d.time,\n    d.value_num AS \"value\",\n    e.member_name AS \"enumeration\"\nFROM data d\nLEFT JOIN enum_values e\n  ON e.enum_id = (SELECT enum_id FROM parameters WHERE instrument_id = $instrument AND param_id = $param)\n AND e.value = d.value_num\nWHERE d.instrument_id = $instrument\n  AND d.param_id = $param\n  AND $__timeFilter(d.time)\nORDER BY d.time;\n",
                         "sql": {
                           "columns": [
                             {

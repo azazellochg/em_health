@@ -104,8 +104,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_cryocycles AS
           OFFSET 0
         ) d
         LEFT JOIN events.enum_values e
-          ON e.instrument_id = p.instrument_id
-          AND e.enum_id = p.enum_id
+          ON e.enum_id = p.enum_id
           AND e.value = d.value_num
       WHERE
         p.param_name = 'VacuumState'

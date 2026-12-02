@@ -80,7 +80,7 @@ CREATE VIEW events.tem_fleet_signals AS
         EXISTS (
           SELECT 1
           FROM events.enum_values e
-          WHERE e.instrument_id = p.instrument_id AND e.enum_id = p.enum_id AND e.member_name = 'Flashing'
+          WHERE e.enum_id = p.enum_id AND e.member_name = 'Flashing'
         ) AS cold_feg
       FROM
         events.parameters p
@@ -122,8 +122,7 @@ CREATE VIEW events.tem_fleet_signals AS
           LIMIT 1
         ) d
         LEFT JOIN events.enum_values e
-          ON e.instrument_id = sp.instrument_id
-          AND e.enum_id = sp.enum_id
+          ON e.enum_id = sp.enum_id
           AND e.value = d.value_num
     ),
 
