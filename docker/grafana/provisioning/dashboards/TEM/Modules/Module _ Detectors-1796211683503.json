@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0280-47fd-94a8-648553f10800",
-    "generation": 2,
-    "creationTimestamp": "2026-12-01T12:53:48Z",
+    "generation": 3,
+    "creationTimestamp": "2026-12-01T16:10:00Z",
     "labels": {},
     "annotations": {}
   },
@@ -17,9 +17,6 @@
             "kind": "DataQuery",
             "group": "grafana",
             "version": "v0",
-            "labels": {
-              "grafana.app/export-label": "grafana-1"
-            },
             "spec": {
               "limit": 100,
               "matchAny": false,
@@ -31,10 +28,7 @@
           "hide": true,
           "iconColor": "rgba(0, 211, 255, 1)",
           "name": "Annotations & Alerts",
-          "builtIn": true,
-          "legacyOptions": {
-            "type": "dashboard"
-          }
+          "builtIn": true
         }
       },
       {
@@ -67,10 +61,6 @@
                 ],
                 "limit": 50
               }
-            },
-            "labels": {
-              "grafana.app/export-label": "grafana-postgresql-datasource-1",
-              "grafana.app/export-datasource-name": "tem"
             }
           },
           "enable": true,
@@ -132,10 +122,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -150,7 +136,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "timeseries",
-            "version": "12.4.2",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "legend": {
@@ -269,10 +255,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -303,7 +285,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "state-timeline",
-            "version": "12.4.2",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "alignValue": "center",
@@ -412,10 +394,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -430,7 +408,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "timeseries",
-            "version": "12.4.2",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "legend": {
@@ -547,10 +525,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -573,7 +547,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "stat",
-            "version": "12.4.2",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "colorMode": "value",
@@ -655,10 +629,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -682,7 +652,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "stat",
-            "version": "12.4.2",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "colorMode": "value",
@@ -716,6 +686,144 @@
                   },
                   "color": {
                     "mode": "thresholds"
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
+      "panel-19": {
+        "kind": "Panel",
+        "spec": {
+          "id": 19,
+          "title": "Dark current",
+          "description": "Screen current while the screen is Down and the column valves are Closed, values above 0.1 nA are left out.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "time_series",
+                        "rawQuery": true,
+                        "rawSql": "-- ScreenCurrent only while the screen is Down and the column valves are closed (beam blocked), up to 0.1 nA.\nWITH params AS (\n  SELECT\n    param_id,\n    enum_id,\n    lower(param_name) AS name\n  FROM parameters\n  WHERE instrument_id = $instrument\n    AND lower(param_name) IN ('screencurrent', 'screenposition', 'columnvalvesstate')\n),\n\nstate_points AS (\n  SELECT\n    p.name,\n    d.time,\n    LEAD(d.time, 1, $__timeTo()) OVER (PARTITION BY p.name ORDER BY d.time) AS next_time,\n    e.member_name\n  FROM\n    params p\n    CROSS JOIN LATERAL (\n      (\n        SELECT d.time, d.value_num\n        FROM data d\n        WHERE d.instrument_id = $instrument\n          AND d.param_id = p.param_id\n          AND d.time < $__timeFrom()\n        ORDER BY d.time DESC\n        LIMIT 1\n      )\n      UNION ALL\n      (\n        SELECT d.time, d.value_num\n        FROM data d\n        WHERE d.instrument_id = $instrument\n          AND d.param_id = p.param_id\n          AND $__timeFilter(d.time)\n        OFFSET 0\n      )\n    ) d\n    JOIN enum_values e\n      ON e.instrument_id = $instrument\n      AND e.enum_id = p.enum_id\n      AND e.value = d.value_num\n  WHERE p.name IN ('screenposition', 'columnvalvesstate')\n),\n\nblocked AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) FILTER (WHERE name = 'screenposition' AND member_name = 'Down')\n    * range_agg(tstzrange(time, next_time)) FILTER (WHERE name = 'columnvalvesstate' AND member_name = 'Close')\n    AS periods\n  FROM state_points\n)\n\nSELECT\n  d.time,\n  d.value_num * 1e9 AS \"Screen current\"\nFROM\n  params p\n  CROSS JOIN blocked b\n  CROSS JOIN LATERAL (\n    SELECT d.time, d.value_num\n    FROM data d\n    WHERE d.instrument_id = $instrument\n      AND d.param_id = p.param_id\n      AND $__timeFilter(d.time)\n    OFFSET 0\n  ) d\nWHERE p.name = 'screencurrent'\n  AND b.periods @> d.time\n  AND d.value_num <= 1e-10\nORDER BY d.time\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "legend": {
+                  "calcs": [
+                    "max"
+                  ],
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "single",
+                  "sort": "none"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "nA",
+                  "decimals": 4,
+                  "min": 0,
+                  "max": 0.1,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      },
+                      {
+                        "value": 0.025,
+                        "color": "yellow"
+                      },
+                      {
+                        "value": 0.04,
+                        "color": "orange"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "left",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "points",
+                    "fillOpacity": 0,
+                    "gradientMode": "scheme",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineWidth": 1,
+                    "pointSize": 6,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "auto",
+                    "showValues": false,
+                    "spanNulls": true,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "dashed"
+                    }
                   }
                 },
                 "overrides": []
@@ -764,10 +872,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -793,7 +897,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "state-timeline",
-            "version": "12.4.2",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "alignValue": "center",
@@ -901,10 +1005,6 @@
                           ],
                           "limit": 50
                         }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "tem"
                       }
                     },
                     "refId": "A",
@@ -930,7 +1030,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "timeseries",
-            "version": "12.4.2",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "legend": {
@@ -1125,6 +1225,19 @@
                           "name": "panel-3"
                         }
                       }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 12,
+                        "y": 7,
+                        "width": 12,
+                        "height": 7,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-19"
+                        }
+                      }
                     }
                   ]
                 }
@@ -1226,10 +1339,6 @@
             "version": "v0",
             "spec": {
               "__legacyStringValue": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n"
-            },
-            "labels": {
-              "grafana.app/export-label": "grafana-postgresql-datasource-1",
-              "grafana.app/export-datasource-name": "tem"
             }
           },
           "regex": "",

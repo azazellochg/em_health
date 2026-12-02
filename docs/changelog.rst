@@ -38,6 +38,8 @@ Version 0.1a13
 * TEM dashboards moved into Fleet, System and Modules subfolders, each dashboard has a dropdown menu per subfolder (tags fleet, system, module). The old Fleet overview is renamed Specimen & data throughput
 * TEM dashboards: the hidden sourceTEM datasource variable is removed, all queries point to the tem datasource uid (hm-tem)
 * TEM Service info: new tables with the latest FEG operate time, ion getter pump lifetimes, Falcon accumulated dose, total cartridge/cassette loads and sample transfers, PC disk power-on time. PC Health: new Reallocated Sector Count panel
+* TEM Detectors: new Screen current with the beam blocked panel: the screen current while the screen is Down and the column valves are closed (up to 0.1 nA), green below 0.025 nA, yellow from 0.025 nA, orange from 0.04 nA
+* TEM Autoloader: new Axis errors count and Last axis errors table for the cartridge (X) and cassette (Z) axes: MoveError on newer autoloaders, the start of each ALX/ALZ_ErrorState error on older ones
 
 
 Version 0.1a12

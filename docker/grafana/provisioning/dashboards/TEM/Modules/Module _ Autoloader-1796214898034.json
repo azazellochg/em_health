@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0280-47fd-94a8-655603f10800",
-    "generation": 2,
-    "creationTimestamp": "2026-12-01T16:12:33Z",
+    "generation": 8,
+    "creationTimestamp": "2026-12-02T10:24:50Z",
     "labels": {},
     "annotations": {}
   },
@@ -620,7 +620,7 @@
         "spec": {
           "id": 24,
           "title": "PPal pressure",
-          "description": "Venting events (Vn2al open) are annotated",
+          "description": "",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -808,7 +808,7 @@
                   "group": "renameByRegex",
                   "spec": {
                     "options": {
-                      "regex": "^temperature (.+)$",
+                      "regex": "^temperature (.+) Temperature$",
                       "renamePattern": "$1"
                     }
                   }
@@ -1990,6 +1990,225 @@
             }
           }
         }
+      },
+      "panel-38": {
+        "kind": "Panel",
+        "spec": {
+          "id": 38,
+          "title": "Axis errors",
+          "description": "",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "-- autoloader axis errors: MoveError (X, Z) logs one point per error. ALX_ErrorState and ALZ_ErrorState (older\n-- autoloaders) are states: only the start of an error counts (a change to an error other than the previous state).\n-- The last point before the time range gives the state at its start\nWITH error_params AS (\n  SELECT\n    param_id,\n    enum_id,\n    CASE WHEN lower(component) IN ('x', 'alx') THEN 'X' ELSE 'Z' END AS axis,\n    lower(param_name) LIKE '%errorstate' AS is_state\n  FROM parameters\n  WHERE instrument_id = $instrument\n    AND lower(subsystem) = 'autoloader'\n    AND (\n      (lower(component) IN ('x', 'z') AND lower(param_name) = 'moveerror')\n      OR (lower(component) IN ('alx', 'alz') AND lower(param_name) IN ('alx_errorstate', 'alz_errorstate'))\n    )\n),\n\npoints AS (\n  SELECT\n    p.axis,\n    p.is_state,\n    d.time,\n    e.member_name,\n    LAG(d.value_num) OVER (PARTITION BY p.param_id ORDER BY d.time) AS prev_value,\n    d.value_num\n  FROM\n    error_params p\n    CROSS JOIN LATERAL (\n      (\n        SELECT d.time, d.value_num\n        FROM data d\n        WHERE d.instrument_id = $instrument\n          AND d.param_id = p.param_id\n          AND d.time < $__timeFrom()\n        ORDER BY d.time DESC\n        LIMIT 1\n      )\n      UNION ALL\n      (\n        SELECT d.time, d.value_num\n        FROM data d\n        WHERE d.instrument_id = $instrument\n          AND d.param_id = p.param_id\n          AND $__timeFilter(d.time)\n        OFFSET 0\n      )\n    ) d\n    LEFT JOIN enum_values e\n      ON e.instrument_id = $instrument\n      AND e.enum_id = p.enum_id\n      AND e.value = d.value_num\n),\n\nerrors AS (\n  SELECT\n    axis,\n    time,\n    member_name\n  FROM points\n  WHERE $__timeFilter(time)\n    AND (\n      NOT is_state\n      OR (member_name IS DISTINCT FROM 'No error' AND prev_value IS DISTINCT FROM value_num)\n    )\n)\n\nSELECT\n  COUNT(*) FILTER (WHERE axis = 'X') AS \"CRT axis\",\n  COUNT(*) FILTER (WHERE axis = 'Z') AS \"CST axis\"\nFROM errors\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "center",
+                "orientation": "horizontal",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [],
+                  "fields": "",
+                  "values": true
+                },
+                "showPercentChange": false,
+                "textMode": "value_and_name",
+                "wideLayout": false
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      },
+                      {
+                        "value": 1,
+                        "color": "#EAB839"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
+      "panel-39": {
+        "kind": "Panel",
+        "spec": {
+          "id": 39,
+          "title": "Last axis errors",
+          "description": "",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "-- autoloader axis errors: MoveError (X, Z) logs one point per error. ALX_ErrorState and ALZ_ErrorState (older\n-- autoloaders) are states: only the start of an error counts (a change to an error other than the previous state).\n-- The last point before the time range gives the state at its start\nWITH error_params AS (\n  SELECT\n    param_id,\n    enum_id,\n    CASE WHEN lower(component) IN ('x', 'alx') THEN 'X' ELSE 'Z' END AS axis,\n    lower(param_name) LIKE '%errorstate' AS is_state\n  FROM parameters\n  WHERE instrument_id = $instrument\n    AND lower(subsystem) = 'autoloader'\n    AND (\n      (lower(component) IN ('x', 'z') AND lower(param_name) = 'moveerror')\n      OR (lower(component) IN ('alx', 'alz') AND lower(param_name) IN ('alx_errorstate', 'alz_errorstate'))\n    )\n),\n\npoints AS (\n  SELECT\n    p.axis,\n    p.is_state,\n    d.time,\n    e.member_name,\n    LAG(d.value_num) OVER (PARTITION BY p.param_id ORDER BY d.time) AS prev_value,\n    d.value_num\n  FROM\n    error_params p\n    CROSS JOIN LATERAL (\n      (\n        SELECT d.time, d.value_num\n        FROM data d\n        WHERE d.instrument_id = $instrument\n          AND d.param_id = p.param_id\n          AND d.time < $__timeFrom()\n        ORDER BY d.time DESC\n        LIMIT 1\n      )\n      UNION ALL\n      (\n        SELECT d.time, d.value_num\n        FROM data d\n        WHERE d.instrument_id = $instrument\n          AND d.param_id = p.param_id\n          AND $__timeFilter(d.time)\n        OFFSET 0\n      )\n    ) d\n    LEFT JOIN enum_values e\n      ON e.instrument_id = $instrument\n      AND e.enum_id = p.enum_id\n      AND e.value = d.value_num\n),\n\nerrors AS (\n  SELECT\n    axis,\n    time,\n    member_name\n  FROM points\n  WHERE $__timeFilter(time)\n    AND (\n      NOT is_state\n      OR (member_name IS DISTINCT FROM 'No error' AND prev_value IS DISTINCT FROM value_num)\n    )\n)\n\nSELECT\n  time AS \"Time\",\n  axis AS \"Axis\",\n  member_name AS \"Error\"\nFROM errors\nORDER BY time DESC\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [
+                {
+                  "kind": "Transformation",
+                  "group": "merge",
+                  "spec": {
+                    "options": {}
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "sortBy",
+                  "spec": {
+                    "options": {
+                      "fields": {},
+                      "sort": [
+                        {
+                          "desc": true,
+                          "field": "time"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "table",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "cellHeight": "sm",
+                "enablePagination": true,
+                "frameIndex": 0,
+                "showHeader": true,
+                "sortBy": [
+                  {
+                    "desc": true,
+                    "displayName": "Time"
+                  }
+                ],
+                "zebraStriping": false
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "custom": {
+                    "align": "center",
+                    "cellOptions": {
+                      "type": "auto"
+                    },
+                    "footer": {
+                      "reducers": []
+                    },
+                    "inspect": false
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
       }
     },
     "layout": {
@@ -2068,6 +2287,32 @@
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-23"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 0,
+                        "y": 4,
+                        "width": 4,
+                        "height": 7,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-38"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 4,
+                        "y": 4,
+                        "width": 20,
+                        "height": 7,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-39"
                         }
                       }
                     }
