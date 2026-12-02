@@ -115,6 +115,7 @@ STATS: tuple[Stat, ...] = (
     Stat("events.tem_ready_states", "mview", TEM,
          deps=("events.em_off", "events.epu_sessions", "events.tomo_sessions", "events.tem_cryocycles"),
          interval="30 minutes"),
+    Stat("events.tem_ppal_base_daily", "mview", TEM, deps=("events.em_off",)),
 
     # SEM
     Stat("events.fib_baa_counter_values_daily", "cagg", SEM, policy=DAILY),

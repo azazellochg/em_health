@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0280-47fd-94a8-655603f10800",
-    "generation": 8,
-    "creationTimestamp": "2026-12-02T10:24:50Z",
+    "generation": 4,
+    "creationTimestamp": "2026-12-02T12:35:38Z",
     "labels": {},
     "annotations": {}
   },
@@ -619,8 +619,8 @@
         "kind": "Panel",
         "spec": {
           "id": 24,
-          "title": "PPal pressure",
-          "description": "",
+          "title": "PPal base pressure (daily median)",
+          "description": "Daily median of PPal while the TMPal pump is running at 85 % speed or more and the autoloader dewar is at 85 K or colder, outside server off periods: the last known PPal every 10 min in these periods",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -637,7 +637,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "WITH matching_param AS (\n  SELECT param_id\n  FROM parameters\n  WHERE instrument_id = $instrument\n    AND param_name = 'PPal'\n    AND subsystem = 'Krios Parameters'\n    AND component = 'Vacuum'\n)\n\nSELECT\n  time,\n  value AS \"PPal pressure\"\nFROM unnest(\n  (\n    SELECT lttb(\n      time,\n      value_num,\n      2 * (($__to - $__from) / $__interval_ms)::int\n    )\n    FROM data\n    WHERE instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM matching_param)\n      AND $__timeFilter(time)\n  )\n)\nORDER BY time;\n",
+                        "rawSql": "-- daily median of the base pressure (tem_ppal_base_daily)\nSELECT\n  day AS time,\n  base_pressure AS \"PPal base pressure\"\nFROM tem_ppal_base_daily\nWHERE instrument_id = $instrument\n  AND $__timeFilter(day)\nORDER BY day\n",
                         "sql": {
                           "columns": [
                             {
@@ -703,6 +703,14 @@
                       {
                         "value": 0,
                         "color": "green"
+                      },
+                      {
+                        "value": 0.0001,
+                        "color": "#EAB839"
+                      },
+                      {
+                        "value": 0.0005,
+                        "color": "orange"
                       }
                     ]
                   },
@@ -726,7 +734,7 @@
                       "tooltip": false,
                       "viz": false
                     },
-                    "insertNulls": false,
+                    "insertNulls": 90000000,
                     "lineInterpolation": "linear",
                     "lineStyle": {
                       "fill": "solid"
@@ -737,15 +745,15 @@
                       "log": 10,
                       "type": "log"
                     },
-                    "showPoints": "never",
+                    "showPoints": "always",
                     "showValues": false,
-                    "spanNulls": true,
+                    "spanNulls": false,
                     "stacking": {
                       "group": "A",
                       "mode": "none"
                     },
                     "thresholdsStyle": {
-                      "mode": "off"
+                      "mode": "dashed"
                     }
                   }
                 },

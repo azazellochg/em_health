@@ -39,6 +39,7 @@ Version 0.1a13
 * TEM Service info: new tables with the latest FEG operate time, ion getter pump lifetimes, Falcon accumulated dose, total cartridge/cassette loads and sample transfers, PC disk power-on time. PC Health: new Reallocated Sector Count panel
 * TEM Detectors: new Screen current with the beam blocked panel: the screen current while the screen is Down and the column valves are closed (up to 0.1 nA), green below 0.025 nA, yellow from 0.025 nA, orange from 0.04 nA
 * TEM Autoloader: new Axis errors count and Last axis errors table for the cartridge (X) and cassette (Z) axes: MoveError on newer autoloaders, the start of each ALX/ALZ_ErrorState error on older ones
+* new TEM mview tem_ppal_base_daily: the daily autoloader base pressure, the median of the last known PPal taken every 10 min while the TMPal pump is running at 85 % speed or more and the autoloader dewar is at 85 K or colder, outside server off periods. The Autoloader PPal pressure panel shows it instead of the raw values
 
 
 Version 0.1a12
