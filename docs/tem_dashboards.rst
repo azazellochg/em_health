@@ -5,13 +5,50 @@ TEM dashboards
    :local:
    :depth: 2
 
-Overviews
-^^^^^^^^^
+The dashboards are grouped into subfolders of the TEM folder: Fleet (all instruments), System (one or
+several instruments) and Modules. Each dashboard has a dropdown menu for each subfolder.
+
+Fleet
+^^^^^
 
 Fleet overview
 ``````````````
 
-The main overview which compares several key metrics across all active instruments for the last 30 days
+Current health and ready states of all active instruments. Data is imported in batches (about every 30 min) and HM
+logs most parameters only when they change, so the values are the last known ones.
+
+- Instruments, reporting (data under 2 h old), ready now, age of the oldest data and the number of alerts
+- Health matrix: one row per module (server, last data, vacuum, source, high tension, motion, column, autoloader,
+  detectors)
+  and one column per instrument from the latest values, colored by the worst state of the module. The text says
+  OK or what is not ok (e.g. EF-CCD down). An instrument without data for 2 h is grey
+- Ready states: timeline of acquiring, ready, cryo cycle, not ready, off and no data periods. Ready means server on,
+  FEG Operate, HT On and All Vacuum
+- Uptime: ready time (including acquiring and cryo cycles) as % of the time with data, one gauge per instrument,
+  and a pie chart per instrument with the time in each state
+- Downtime: the not ready periods with the states that failed
+- Trends (collapsed): LN2 dewar levels, IGPco pressure, last cryo cycle and FEG operation time
+
+Service info
+````````````
+
+Table of all active instruments: name, serial number, model, product family, server IP and Data Services version
+
+Latest values (whatever the time range) of the selected instruments:
+
+- FEG operate time in hours and years. The counter restarts from 0 at each FEG start, except on a cold FEG
+- Total lifetime of the ion getter pumps in years
+- Falcon accumulated dose: per pixel (Falcon EC) and mean over 128x128 px subareas
+- Total cartridge and cassette loads, sample transfers on the Tundra
+- Power-on time of the microscope PC disks in years
+
+System
+^^^^^^
+
+Specimen & data throughput
+``````````````````````````
+
+Compares several key metrics across the selected instruments for the last 30 days
 
 - Beam Time: pie chart based on the vacuum state of instrument (column valves open, closed, cryo cycle or TEM off)
 - Utilization: daily average time the instrument spent actively acquiring data with EPU or Tomo
@@ -21,10 +58,17 @@ The main overview which compares several key metrics across all active instrumen
 
 .. image:: /_static/tem/dash-overview.png
 
+Data browser
+````````````
+
+Mostly used for visualizing raw data from the database
+
+.. image:: /_static/tem/dash-browser.png
+
 Productivity
 ````````````
 
-This view shows per-instrument counters for autoloader cartridges/cassettes, acquired images, and EPU/EPU-D/Tomo sessions.
+This view shows per-instrument counters for autoloader cartridges/cassettes, acquired images, and EPU/Tomo sessions.
 The utilization and beam time bar charts provide alternative representations of running acquisition time from the main dashboard.
 
 For each EPU session, we track:
@@ -48,13 +92,6 @@ For each Tomo session, we track:
 - Terminated Status (whether the session ended with an error)
 
 .. image:: /_static/tem/dash-prod.png
-
-Alerts
-``````
-
-This dashboard provides instrument summary and recent alerts for each microscope module
-
-.. image:: /_static/tem/dash-alerts.png
 
 Modules
 ^^^^^^^
@@ -154,10 +191,3 @@ For C-FEG we do track extra parameters:
 - beam current
 
 .. image:: /_static/tem/dash-source.png
-
-Data browser
-^^^^^^^^^^^^
-
-Mostly used for visualizing raw data from the database
-
-.. image:: /_static/tem/dash-browser.png

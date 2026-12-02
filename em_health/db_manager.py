@@ -75,7 +75,7 @@ class DatabaseManager(PgClient):
         instrument_id = self.run_query(
             "SELECT * FROM events.import_instrument(%s, %s, %s)",
             values=(Jsonb(instr_dict), config_hash, Jsonb(config_dict)),
-            mode="fetchone")[0]
+            fetch="one")[0]
 
         return instrument_id
 
@@ -86,7 +86,7 @@ class DatabaseManager(PgClient):
         rows = self.run_query(
             "SELECT events.update_thresholds(%s, %s)",
             values=(instr_id, Jsonb(thresholds_dict),),
-            mode="fetchone")[0]
+            fetch="one")[0]
 
         if rows:
             logger.info("Updated parameter thresholds (%d rows)", rows,
@@ -101,16 +101,6 @@ class DatabaseManager(PgClient):
         :param rows: Iterable of tuples
         :param chunk_size: Number of bytes to read at a time
         """
-        self.cur.execute("""
-                         CREATE TEMP TABLE IF NOT EXISTS data_staging (
-                             time timestamptz NOT NULL,
-                             instrument_id BIGINT NOT NULL,
-                             param_id BIGINT NOT NULL,
-                             value_num DOUBLE PRECISION,
-                             value_text TEXT
-                         ) ON COMMIT DELETE ROWS
-        """)
-
         def format_col(col: Any) -> str:
             if col is None:
                 return "\\N"
@@ -141,45 +131,64 @@ class DatabaseManager(PgClient):
         # avg row size is ~ 48 bytes, below will give about ~175k rows per chunk
         max_size = int(os.getenv("WRITE_DATA_CHUNK_SIZE", chunk_size))  # 8 Mb
         t0 = time.perf_counter()
-        with self.cur.copy(query) as copy:
-            for chunk in stream_chunks(rows, max_size):
-                copy.write(chunk)
+        # the temp table is emptied on commit, so it must be filled and read in the same transaction
+        with self.conn.transaction():
+            self.cur.execute("""
+                             CREATE TEMP TABLE IF NOT EXISTS data_staging (
+                                 time timestamptz NOT NULL,
+                                 instrument_id BIGINT NOT NULL,
+                                 param_id BIGINT NOT NULL,
+                                 value_num DOUBLE PRECISION,
+                                 value_text TEXT
+                             ) ON COMMIT DELETE ROWS
+            """)
+            with self.cur.copy(query) as copy:
+                for chunk in stream_chunks(rows, max_size):
+                    copy.write(chunk)
 
-        self.cur.execute("""
-                         INSERT INTO events.data(time, instrument_id, param_id, value_num, value_text)
-                         SELECT time, instrument_id, param_id, value_num, value_text
-                         FROM data_staging
-                         ON CONFLICT DO NOTHING
-        """)
-        self.conn.commit()
+            self.cur.execute("""
+                             INSERT INTO events.data(time, instrument_id, param_id, value_num, value_text)
+                             SELECT time, instrument_id, param_id, value_num, value_text
+                             FROM data_staging
+                             ON CONFLICT DO NOTHING
+            """)
         t1 = time.perf_counter()
         logger.debug(f"INSERT into events.data done in: {t1-t0:.4f} s")
 
         logger.info("Updated events.data table (%d rows)", self.cur.rowcount,
                     extra={"prefix": self.instrument_name})
 
-    def drop_mview(self, view: str, is_cagg: bool = False) -> None:
-        """ Delete a materialized view. """
-        if not is_cagg:
-            # for standard mat. views we need to manually remove the refresh job,
-            # the view name is stored in the job config (see schedule_mview_refresh)
-            self.run_query("""
-                           SELECT delete_job(job_id)
-                           FROM timescaledb_information.jobs
-                           WHERE proc_schema = 'public'
-                             AND proc_name = 'refresh_mview'
-                             AND config ->> 'view' = %s
-            """, values=(view,), mode=None)
+    def delete_mview_refresh_job(self, view: str) -> None:
+        """ Delete the refresh job of a materialized view,
+        the view name is stored in the job config (see schedule_mview_refresh). """
+        self.run_query("""
+                       SELECT delete_job(job_id)
+                       FROM timescaledb_information.jobs
+                       WHERE proc_schema = 'public'
+                         AND proc_name = 'refresh_mview'
+                         AND config ->> 'view' = %s
+        """, values=(view,))
 
-        self.run_query("DROP MATERIALIZED VIEW IF EXISTS {view} CASCADE",
-                       {"view": view}, mode=None)
-        self.conn.commit()
+    def drop_mview(self, view: str, kind: str = "mview") -> None:
+        """ Delete a materialized view, a continuous aggregate (kind="cagg") or a plain view (kind="view").
+        No CASCADE: the views that read from it must be dropped first. A cagg refresh policy is dropped
+        with the cagg, a materialized view refresh job is deleted here. """
+        with self.conn.transaction():
+            if kind == "mview":
+                self.delete_mview_refresh_job(view)
 
-        logger.info("Dropped MVIEW %s", view)
+            if kind == "view":
+                self.run_query("DROP VIEW IF EXISTS {view}", {"view": view})
+            else:
+                self.run_query("DROP MATERIALIZED VIEW IF EXISTS {view}", {"view": view})
+
+        logger.info("Dropped %s %s", kind.upper(), view)
 
     def schedule_mview_refresh(self, view: str, interval: str = "12 hours") -> None:
         """ Schedule a materialized view refresh with the shared
-        public.refresh_mview procedure. The view name goes into the job config. """
+        public.refresh_mview procedure. The view name goes into the job config.
+        An existing job for the same view is replaced. """
+        self.delete_mview_refresh_job(view)
         self.run_query("SELECT add_job('public.refresh_mview', %s::interval, config => %s)",
                        values=(interval, Jsonb({"view": view})))
 
@@ -221,10 +230,9 @@ class DatabaseManager(PgClient):
         instantly, so you don't have to wait for the data to be aggregated.
         Here we aggregate all historical data that has been imported so far.
         """
-        self.conn.autocommit = True  # required since CALL cannot be executed inside a transaction
+        # CALL cannot run inside a transaction block: the connection is in autocommit mode
         self.run_query("CALL refresh_continuous_aggregate(%s::regclass, NULL, NULL)",
                        values=(view,))
-        self.conn.autocommit = False
         logger.info("Forced CAGG refresh for %s", view)
 
     def enable_rt_cagg(self, view: str) -> None:
@@ -237,7 +245,7 @@ class DatabaseManager(PgClient):
         """ Create a new materialized view or a continuous aggregate. """
         view_fn = self.get_path(target)
         self.execute_file(view_fn)
-        logger.info("Created MVIEW %s", view)
+        logger.info("Created %s", view)
 
     def import_uec(self):
         if any(os.getenv(var) in ["None", "", None] for var in ["MSSQL_USER", "MSSQL_PASSWORD"]):
@@ -245,7 +253,7 @@ class DatabaseManager(PgClient):
             sys.exit()
 
         servers = self.run_query("SELECT id, server FROM events.instruments WHERE server IS NOT NULL",
-                                 mode="fetchall")
+                                 fetch="all")
         if not servers:
             logger.error("No servers found in the events.instruments table")
             sys.exit()
@@ -268,7 +276,7 @@ class DatabaseManager(PgClient):
             WHERE proc_schema = 'uec'
               AND proc_name = 'import_errors'
               AND (config ->> 'instrument_id')::bigint = %s
-        """, values=(instr_id,), mode=None)
+        """, values=(instr_id,))
 
         self.run_query("SELECT add_job('uec.import_errors', %s::interval, config => %s)",
                        values=(interval, Jsonb({"instrument_id": instr_id})))
@@ -277,98 +285,17 @@ class DatabaseManager(PgClient):
 
     def prune_data(self, days: int) -> None:
         """ Prune old data from a database. """
-        chunks_dropped = self.run_query("SELECT events.purge_old_chunks('events.data', %s)",
-                                        values=(days,), mode='fetchone')
-        self.run_query("DELETE FROM uec.errors WHERE time < current_timestamp - make_interval(days => %s::int)",
-                       values=(days,))
+        with self.conn.transaction():
+            chunks_dropped = self.run_query("SELECT events.purge_old_chunks('events.data', %s)",
+                                            values=(days,), fetch="one")
+            self.run_query("DELETE FROM uec.errors WHERE time < current_timestamp - make_interval(days => %s::int)",
+                           values=(days,))
 
-        self.conn.commit()
         logger.debug("Removed %s chunks from events.data; %s rows from uec.errors", chunks_dropped[0], self.cur.rowcount)
 
 
 def main(dbname, action, days=None):
-    if action == "create-stats":
-        logger.info("Running aggregation on database %s", dbname)
-        mviews = {
-            "tem": {
-                # name: is_cagg
-                "events.em_off_daily": True,
-                "events.em_off": False, # depends on em_off_daily
-                "events.epu_sessions": False,
-                "events.tomo_sessions": False,
-                "events.load_counter_values_daily": True, # also creates the view load_counters_daily
-                "events.data_counter_values_daily": True, # also creates the view data_counters_daily
-                "events.image_counter_values_daily": True, # also creates the view image_counters_daily
-                "events.epu_state_daily": True,
-                "events.tomo_state_daily": True,
-                "events.tem_cryocycle_daily": True,
-                "events.tem_pressure_hourly": True,
-                "events.tem_pressure_daily": True, # depends on tem_pressure_hourly
-                "events.tem_pressure_monthly": True, # depends on tem_pressure_daily
-                #"events.tem_feg_counter_daily": True,
-
-                # Depends on em_off
-                "events.vacuum_state_daily": False,
-
-                # Depend on *_sessions
-                "events.epu_runs": False,
-                "events.epud_runs": False,
-                "events.tomo_runs": False,
-                "events.epu_counters": False,
-                "events.tomo_counters": False,
-
-                # Depend on *_state_daily
-                "events.epu_running_daily": False,
-                "events.tomo_running_daily": False,
-            },
-            "sem": {
-                "events.em_off_daily": True,
-                "events.em_off": False, # depends on em_off_daily
-                "events.load_counter_values_daily": True, # also creates the view load_counters_daily
-                "events.fib_baa_counter_values_daily": True, # also creates the view fib_baa_counters_daily
-                "events.fib_bda_counter_values_daily": True, # also creates the view fib_bda_counters_daily
-                "events.gis_counter_values_daily": True, # also creates the view gis_counters_daily
-                "events.fib_beam_daily": True,
-                "events.sem_beam_daily": True,
-                "events.flm_beam_daily": True,
-                "events.sem_cryocycle_al_daily": True,
-                "events.sem_cryocycle_noal_daily": True,
-                "events.sem_cryocycles": False, # depends on sem_cryocycle_al_daily and sem_cryocycle_noal_daily
-                "events.sem_chamber_state_daily": True,
-                "events.sem_pressure_hourly": True,
-                "events.sem_pressure_daily": True, # depends on sem_pressure_hourly
-                "events.sem_pressure_monthly": True, # depends on sem_pressure_daily
-                #"events.sem_source_counter_daily": True,
-                #"events.fibsem_apertures_daily": True,
-
-                # Depends on the views above
-                "events.sem_beamtime_daily": False,
-            }
-        }
-
-        with DatabaseManager(dbname) as db:
-            # Full rebuild reads all raw data: give sorts/hashes in this session more memory
-            db.run_query("SET work_mem = '256MB'")
-            for view, is_cagg in mviews[dbname].items():
-                schema, name = view.split(".")
-                if is_cagg:
-                    db.drop_mview(view, is_cagg=True)
-                    db.create_mview(view, f"{schema}/cagg/{name}.sql")
-                    db.force_refresh_cagg(view)
-                    if name.endswith("hourly"):
-                        db.schedule_cagg_refresh(view, start_offset="6 hours", end_offset="1 hour", interval="1 hour")
-                    elif name.endswith("daily"):
-                        db.schedule_cagg_refresh(view, start_offset="4 days",  end_offset="1 day", interval="12 hours")
-                    elif name.endswith("monthly"):
-                        # a month bucket is refreshed only once it is complete: cover the last 2 full months
-                        db.schedule_cagg_refresh(view, start_offset="3 months", end_offset="1 day", interval="1 day")
-                    db.enable_rt_cagg(view)
-                else:
-                    db.drop_mview(view)
-                    db.create_mview(view, f"{schema}/mviews/{name}.sql")
-                    db.schedule_mview_refresh(view)
-
-    elif action == "erase":
+    if action == "erase":
         print(f"!!! WARNING: You are about to DELETE ALL DATA from database {dbname} !!!")
         confirm = input("Type YES to continue: ")
         if confirm != "YES":

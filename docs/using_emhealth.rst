@@ -6,7 +6,7 @@ Dashboards
 
 Once you login into Grafana at http://localhost:3000, you may want to adjust the default preferences.
 Navigate to `Administration > General > Default preferences` where you can set the interface theme, week start etc.
-We recommend to set Home Dashboard to **TEM/Fleet overview**.
+We recommend to set Home Dashboard to **TEM/Fleet/Fleet overview**.
 
 At the moment, all dashboards are grouped into separate folders:
 

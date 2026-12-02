@@ -1,6 +1,45 @@
 Changelog
 =========
 
+Version 0.1a13
+^^^^^^^^^^^^^^
+
+**Infrastructure**
+
+* psycopg transactions refactored: autocommit on, multi-step tasks run in one transaction, ``__exit__`` no longer hides the original exception
+* toolkit_experimental functions replaced, so updating the toolkit extension no longer drops the views that use them
+* Docker image 835 -> 527 MB, extensions built in parallel stages
+* new ``emhealth stats`` command replaces ``db create-stats``: views are registered with their dependencies, and list, create (missing only, ``-f`` to recreate with the views reading from them), drop and refresh take view names or ``all``. Cagg refresh policies and mview refresh intervals (default 12 h) are set per view
+* ``stats create`` recreates views whose SQL file changed (md5 stored as the view comment), with the views that read from them. ``emhealth update`` runs ``stats create all`` for tem and sem
+* one SQL file per cagg, mview or view, the ``*_counters_daily`` views moved to ``sql/events/views/``
+
+**Shared and TEM views**
+
+* em_off is built from the raw server heartbeat, with states off (controlled shutdown) and down (heartbeat lost: crash, power cut or missing data). Down periods counted as server up before. em_off_daily is dropped
+* vacuum_state_daily: server off/down periods are cut out of the vacuum periods instead of dropping the whole overlapping period
+* image, data and load counter caggs skip zero values. tem_pressure_hourly skips pressures <= 0 (a gauge that is off logs -1 or 0)
+* EPU/Tomo sessions end at their last activity instead of at the next session ID (often hours or days later). epu_runs/tomo_runs clip the state periods to the session (about half of the running time was missing on some instruments). The last Terminated state is no longer lost
+* epu_counters and tomo_counters: images, tilt series and search maps are summed from counter increments, zeros skipped, the first image counted
+* epu_running_daily and tomo_running_daily split the session running periods by day: whole days in Running were missing. epud_runs and the EPU-D counters panel are dropped (EPU-D has no runs)
+* new tem_cryocycles mview (one row per cycle, from the raw duration counters) replaces tem_cryocycle_daily. A column cycle ends when the vacuum leaves conditioning (often 4 h or 12 h), not after the ~2 h warm-up. SemiAutomatedLoader counters are in minutes. Cycles under 1 h are ignored
+* new tem_fleet_signals view: the latest value, severity and problem of each fleet health signal per instrument and module, unknown when the heartbeat is 2 h or older
+* new tem_ready_states mview: acquiring, ready, cryo cycle, not ready (with the failing states), off and no data periods. Failures shorter than 3 min are ignored, a cold FEG in IGPf on counts as ready
+* new tem_ppal_base_daily mview: daily median of the autoloader base pressure (PPal every 10 min while the TMPal pump runs at >= 85 % and the dewar is at <= 85 K, outside server off periods)
+
+**SEM views**
+
+* sem_beamtime_daily reads vacuum actions from raw data (whole days were missing) and cuts out server off/down periods. sem_chamber_state_daily is dropped
+* new mviews aperture_strip_replacements (with the erosion time before each replacement), fibsem_source_replacements (FIB and FEG source replacements with the age of the replaced source) and sem_temperature_states (cryo / room / transition periods)
+
+**Dashboards**
+
+* new TEM Fleet overview: health matrix, ready states timeline, uptime and state charts, not ready periods. The old one is renamed Specimen & data throughput
+* TEM dashboards in Fleet, System and Modules subfolders with a dropdown menu per subfolder. The hidden sourceTEM variable is removed, queries use the default tem datasource
+* TEM Service info: latest FEG operate time, ion getter pump lifetimes, Falcon accumulated dose, total loads and sample transfers, PC disk power-on time
+* new TEM panels: PC Health Reallocated Sector Count, Detectors dark current, Autoloader axis errors (count and last errors), Autoloader PPal base pressure (from tem_ppal_base_daily)
+* SEM: Fleet overview temperature state pie chart per instrument. Apertures BDA panel reads its last replacement from the new mview. GIS daily usage is averaged over all days of the time range
+
+
 Version 0.1a12
 ^^^^^^^^^^^^^^
 

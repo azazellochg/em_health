@@ -102,7 +102,7 @@
         "spec": {
           "id": 29,
           "title": "Avg cryo cycle duration",
-          "description": "For Aquilos, we calculate the time periods when the temperature is above 0C",
+          "description": "Arctis: column cryo cycles of at least 1 h that have ended",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -122,7 +122,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- Cryo cycles that start and end inside the time range\nSELECT\n  start_time,\n  end_time,\n  EXTRACT(EPOCH FROM (end_time - start_time)) AS total_duration\nFROM sem_cryocycles\nWHERE instrument_id = $instrument\n  AND param_name = 'Column'\n  AND start_time >= $__timeFrom()::timestamptz\n  AND end_time <= $__timeTo()::timestamptz\nORDER BY start_time\n",
+                        "rawSql": "-- Complete cryo cycles (sem_cryocycles: at least 1 h) that start and end inside the time range\nSELECT\n  start_time,\n  end_time,\n  EXTRACT(EPOCH FROM (end_time - start_time)) AS total_duration\nFROM sem_cryocycles\nWHERE instrument_id = $instrument\n  AND param_name = 'Column'\n  AND is_complete\n  AND start_time >= $__timeFrom()::timestamptz\n  AND end_time <= $__timeTo()::timestamptz\nORDER BY start_time\n",
                         "sql": {
                           "columns": [
                             {
@@ -147,48 +147,6 @@
                       }
                     },
                     "refId": "Arctis",
-                    "hidden": false
-                  }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "grafana-postgresql-datasource",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "${sourceSEM}"
-                      },
-                      "spec": {
-                        "editorMode": "code",
-                        "format": "table",
-                        "rawQuery": true,
-                        "rawSql": "-- Cryo cycles that start and end inside the time range\nSELECT\n  start_time,\n  end_time,\n  EXTRACT(EPOCH FROM (end_time - start_time)) AS total_duration\nFROM sem_cryocycles\nWHERE instrument_id = $instrument\n  AND param_name = 'CryoShield'\n  AND start_time >= $__timeFrom()::timestamptz\n  AND end_time <= $__timeTo()::timestamptz\nORDER BY start_time\n",
-                        "sql": {
-                          "columns": [
-                            {
-                              "parameters": [],
-                              "type": "function"
-                            }
-                          ],
-                          "groupBy": [
-                            {
-                              "property": {
-                                "type": "string"
-                              },
-                              "type": "groupBy"
-                            }
-                          ],
-                          "limit": 50
-                        }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "${sourceSEM}"
-                      }
-                    },
-                    "refId": "Aquilos",
                     "hidden": false
                   }
                 }
@@ -1573,7 +1531,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "WITH total AS (\n  SELECT DISTINCT ON (gis_port)\n    gis_port,\n    day AS last_day,\n    total_usage\n  FROM gis_counters_daily\n  WHERE instrument_id = $instrument\n    AND $__timeFilter(day)\n  ORDER BY gis_port, day DESC\n),\n\ndaily AS (\n  SELECT\n    gis_port,\n    AVG(daily_usage) AS daily_avg\n  FROM gis_counters_daily\n  WHERE instrument_id = $instrument\n    AND $__timeFilter(day)\n  GROUP BY gis_port\n)\n\nSELECT\n  t.gis_port AS \"Port\",\n  COALESCE(d.daily_avg, 0) AS \"Daily usage\",\n  t.total_usage/3600.0 AS \"Total usage (h)\",\n  t.total_usage/3600.0/120*100 AS \"Total usage (%)\"\nFROM total t\nLEFT JOIN daily d USING (gis_port)\nORDER BY t.gis_port\n",
+                        "rawSql": "WITH total AS (\n  SELECT DISTINCT ON (gis_port)\n    gis_port,\n    day AS last_day,\n    total_usage\n  FROM gis_counters_daily\n  WHERE instrument_id = $instrument\n    AND $__timeFilter(day)\n  ORDER BY gis_port, day DESC\n),\n\n-- usage per day of the time range: a counter that is logged only when it changes has no row\n-- on days without usage, so an average over the rows would skip those days\ndaily AS (\n  SELECT\n    gis_port,\n    SUM(daily_usage) / NULLIF(($__to - $__from) / 86400000.0, 0) AS daily_avg\n  FROM gis_counters_daily\n  WHERE instrument_id = $instrument\n    AND $__timeFilter(day)\n  GROUP BY gis_port\n)\n\nSELECT\n  t.gis_port AS \"Port\",\n  COALESCE(d.daily_avg, 0) AS \"Daily usage\",\n  t.total_usage/3600.0 AS \"Total usage (h)\",\n  t.total_usage/3600.0/120*100 AS \"Total usage (%)\"\nFROM total t\nLEFT JOIN daily d USING (gis_port)\nORDER BY t.gis_port\n",
                         "sql": {
                           "columns": [
                             {

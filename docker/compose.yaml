@@ -4,7 +4,7 @@ services:
   timescaledb:
     # Image version (independent of the Python package version). Bump it whenever
     # docker/Dockerfile changes; CI publishes the image under this tag.
-    image: ghcr.io/azazellochg/timescaledb:0.1a11
+    image: ghcr.io/azazellochg/timescaledb:12
     container_name: emhealth-db
     restart: unless-stopped
     shm_size: 1gb
@@ -30,13 +30,8 @@ services:
       - ${BACKUP_DIR}:/backups
     command: >
       postgres
-      -c timescaledb.enable_chunk_skipping=on
-      -c timescaledb.enable_cagg_window_functions=true
       -c shared_preload_libraries=timescaledb,pg_stat_statements,auto_explain
-      -c pg_stat_statements.max=10000
-      -c pg_stat_statements.track=top
       -c pg_stat_statements.track_planning=on
-      -c pg_stat_statements.track_utility=on
       -c track_io_timing=on
       -c logging_collector=on
       -c log_destination='csvlog'
@@ -67,7 +62,7 @@ services:
       - emhealth-net
 
   renderer:
-    image: docker.io/grafana/grafana-image-renderer:v5.12.5@sha256:76542ccc4c045e5ff9f80f87b25de6fcc71b31222172de5031a8ceba33772ee1
+    image: docker.io/grafana/grafana-image-renderer:v5.12.11@sha256:e0c9a01cf23ffe3e0786c17bc3ae4fddfd688dfd5573c4e54ab928eead0627e6
     container_name: emhealth-renderer
     restart: unless-stopped
     shm_size: 2gb
@@ -80,7 +75,7 @@ services:
       - emhealth-net
 
   grafana:
-    image: docker.io/grafana/grafana:13.2-slim@sha256:b6b738cd706a1b23190e60546425cb624150d8e015a41ee67a1a4b155457278d
+    image: docker.io/grafana/grafana:13.3.1-slim@sha256:f4a05fb420ec25efa0faaa36a9cdfdad9d9505f4c3a8e600467d0a68a3329c71
     container_name: emhealth-grafana
     restart: unless-stopped
     shm_size: 128mb
@@ -98,6 +93,8 @@ services:
       GF_LIVE_MAX_CONNECTIONS: 0
       GF_METRICS_ENABLED: false
       GF_SERVER_ENABLE_GZIP: true
+      GF_SERVER_ROOT_URL: http://localhost
+      GF_SERVER_SERVE_FROM_SUB_PATH: false
       GF_SMTP_ENABLED: ${GRAFANA_SMTP_ENABLED} # https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/#smtp
       GF_SMTP_HOST: ${GRAFANA_SMTP_HOST}
       GF_SMTP_USER: ${GRAFANA_SMTP_USER}
@@ -111,8 +108,6 @@ services:
       GF_RENDERING_RENDERER_TOKEN: ${GRAFANA_RENDER_TOKEN}
       GF_UNIFIED_ALERTING_SCREENSHOTS_CAPTURE: true # https://grafana.com/docs/grafana/latest/alerting/configure-notifications/template-notifications/images-in-notifications/#configuration
       GF_USERS_DEFAULT_THEME: system
-      GF_USERS_ALLOW_SIGN_UP: false
-      #GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: "/etc/grafana/provisioning/dashboards/TEM/Fleet overview.json"
       EMHEALTH_DEBUG: ${EMHEALTH_DEBUG}
     volumes:
       - grafana-storage:/var/lib/grafana
