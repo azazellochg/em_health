@@ -5,11 +5,14 @@ SEM dashboards
    :local:
    :depth: 2
 
-Overviews
-^^^^^^^^^
+The dashboards are grouped into subfolders of the SEM folder: Fleet (all instruments), System (one instrument) and
+Modules. Each dashboard has a dropdown menu for each subfolder.
 
-Fleet overview
-``````````````
+Fleet
+^^^^^
+
+Overview
+````````
 
 The main overview which compares several key metrics across all active instruments for the last 30 days
 
@@ -34,12 +37,20 @@ This view shows per-instrument counters and time series:
 
 .. image:: /_static/sem/dash-prod.png
 
-Alerts
-``````
+Service info
+````````````
 
-This dashboard provides instrument summary and recent alerts for each microscope module
+Table of all instruments: name, serial number, model, product family, server IP and Data Services version
 
-.. image:: /_static/sem/dash-alerts.png
+System
+^^^^^^
+
+Data browser
+````````````
+
+Mostly used for visualizing raw data from the database
+
+.. image:: /_static/sem/dash-browser.png
 
 Modules
 ^^^^^^^
@@ -136,10 +147,3 @@ Various parameters for FEG and ion gun are being monitored:
 - PFIB gas usage, jacket flow and ignition ratio
 
 .. image:: /_static/sem/dash-source.png
-
-Data browser
-^^^^^^^^^^^^
-
-Mostly used for visualizing raw data from the database
-
-.. image:: /_static/sem/dash-browser.png
