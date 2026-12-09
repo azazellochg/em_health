@@ -4,7 +4,7 @@
    (Cryo > CryoCycle > Undefined > Cooling > Cryo): it lasts until the state changes. The state is logged
    only when it changes (a few hundred points), so the raw data is read directly.
    A cycle is complete when the next state is logged. A cycle without one is still going on and ends now.
-   Cycles shorter than 1 h are aborted starts and are left out: cryo cycles last a few hours.
+   Cycles shorter than 30 min are aborted starts and are left out: cryo cycles last a few hours.
 */
 CREATE MATERIALIZED VIEW IF NOT EXISTS events.sem_cryocycles AS
   WITH
@@ -72,7 +72,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.sem_cryocycles AS
     changes
   WHERE
     is_cycle
-    AND COALESCE(next_change, now()) - time >= '1 hour'::INTERVAL
+    AND COALESCE(next_change, now()) - time >= '30 minutes'::INTERVAL
   ORDER BY
     instrument_id,
     param_name,

@@ -236,7 +236,7 @@
         "spec": {
           "id": 11,
           "title": "$instrument",
-          "description": "",
+          "description": "Days since the last regeneration. Autoloader and Column of autoloader (Arctis) systems: the start of the last cryo cycle or warm-up to room temperature, whichever is later. QuickLoader (cryo stage thermometer, e.g. Aquilos): the last warm-up above +15 C.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -256,7 +256,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- Days since the start of the last cryo cycle (Autoloader, Column)\nSELECT\n  param_name,\n  CURRENT_DATE - MAX(start_time)::date AS days_since_cryocycle_start\nFROM sem_cryocycles\nWHERE instrument_id = $instrument\n  AND param_name IN ('Autoloader', 'Column')\nGROUP BY param_name\nORDER BY param_name\n",
+                        "rawSql": "-- Days since the last regeneration of the Autoloader and Column: the start of the last cryo cycle (sem_cryocycles)\n-- or of the last warm-up (Heating state followed by Room), whichever is later\nWITH\n  states AS (\n    SELECT\n      REPLACE(p.param_name, 'TemperatureState', '') AS param_name,\n      d.time,\n      e.member_name,\n      LAG(e.member_name) OVER (PARTITION BY p.param_id ORDER BY d.time) AS prev_state\n    FROM\n      parameters p\n      CROSS JOIN LATERAL (\n        SELECT x.time, x.value_num\n        FROM data x\n        WHERE x.instrument_id = p.instrument_id\n          AND x.param_id = p.param_id\n        OFFSET 0\n      ) d\n      JOIN enum_values e\n        ON e.enum_id = p.enum_id\n        AND e.value = d.value_num\n    WHERE\n      p.instrument_id = $instrument\n      AND p.param_name IN ('AutoloaderTemperatureState', 'ColumnTemperatureState')\n  ),\n\n  -- warm-ups: a Heating period of at least 30 min that ends in Room (shorter ones are glitches)\n  warmups AS (\n    SELECT\n      param_name,\n      time,\n      member_name,\n      LEAD(member_name) OVER w AS next_state,\n      LEAD(time) OVER w AS next_time\n    FROM\n      states\n    WHERE\n      member_name IS DISTINCT FROM prev_state\n    WINDOW w AS (PARTITION BY param_name ORDER BY time)\n  ),\n\n  starts AS (\n    SELECT param_name, time AS start_time\n    FROM warmups\n    WHERE member_name = 'Heating'\n      AND next_state = 'Room'\n      AND next_time - time >= '30 minutes'::INTERVAL\n\n    UNION ALL\n\n    SELECT param_name, start_time\n    FROM sem_cryocycles\n    WHERE instrument_id = $instrument\n      AND param_name IN ('Autoloader', 'Column')\n  )\n\nSELECT\n  param_name,\n  CURRENT_DATE - MAX(start_time)::date AS days_since_cryocycle_start\nFROM starts\nGROUP BY param_name\nORDER BY param_name\n",
                         "sql": {
                           "columns": [
                             {
