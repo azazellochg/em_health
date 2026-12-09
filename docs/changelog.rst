@@ -30,6 +30,7 @@ Version 0.1a13
 
 * sem_beamtime_daily reads vacuum actions from raw data (whole days were missing) and cuts out server off/down periods. sem_chamber_state_daily is dropped
 * new mviews aperture_strip_replacements (with the erosion time before each replacement), fibsem_source_replacements (FIB and FEG source replacements with the age of the replaced source) and sem_temperature_states (cryo / room / transition periods)
+* new sem_fleet_signals view, like tem_fleet_signals: chamber vacuum, FEG and FIB source states, stage and aperture errors of the last 24 h, IGP pressures, column and autoloader dewars, SystemStatus of the optics, cooling water, compressed air, GIS, sputter coater and detectors
 
 **Dashboards**
 
