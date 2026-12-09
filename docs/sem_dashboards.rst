@@ -19,7 +19,7 @@ The main overview which compares several key metrics across all active instrumen
 - Beam Time: pie chart based on instrument utilization (ion beam, electron beam, iFLM, vacuum actions, cryo cycle or offline)
 - Ion source lifetime: source age and last replacement date
 - Temperature state: pie chart of cryo, room temperature and warming/cooling time (column state on autoloader systems, cryo stage temperature on Aquilos)
-- Last Cryo Cycle for autoloader and column (autoloader systems), last cryo stage warm-up (QuickLoader, Aquilos)
+- Days cold: days since the last cool-down after a cryo cycle or warm-up, for autoloader and column (autoloader systems) and the cryo stage (QuickLoader, Aquilos)
 - Total GIS usage since counter start, in hours
 - Specimen Throughput: the number of cartridges and cassettes loaded daily (Arctis only)
 
@@ -71,7 +71,7 @@ Pressure, axes movements, temperatures, and LN levels are continuously monitored
 - Verify the reproducibility of axes movements
 - Track autoloader components temperatures
 - Track LN dewar refilling frequency
-- Display average autoloader cryo cycle duration and number of cassette loads since the last cryo cycle or warm-up
+- Display average autoloader cryo cycle duration and number of cassette loads since the last cool-down (after a cryo cycle or warm-up)
 - Monitor temperature recovery of the CRT and docker after cassette loading
 
 .. image:: /_static/sem/dash-al.png

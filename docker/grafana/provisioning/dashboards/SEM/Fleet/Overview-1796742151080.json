@@ -236,7 +236,7 @@
         "spec": {
           "id": 11,
           "title": "$instrument",
-          "description": "Days since the last regeneration. Autoloader and Column of autoloader (Arctis) systems: the start of the last cryo cycle or warm-up to room temperature, whichever is later. QuickLoader (cryo stage thermometer, e.g. Aquilos): the start of the last cryo stage warm-up.",
+          "description": "Days cold: days since the module was last cooled down after a cryo cycle or warm-up (the end of the last cool-down). A re-cool of a module that was already cold does not count. Autoloader and Column of autoloader (Arctis) systems; QuickLoader: the cryo stage (systems with a cryo stage thermometer, e.g. Aquilos).",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -256,7 +256,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- Days since the last regeneration of the Autoloader and Column: the start of the last cryo cycle or warm-up\n-- (sem_cryocycles), whichever is later\nSELECT\n  param_name,\n  CURRENT_DATE - MAX(start_time)::date AS days_since_cryocycle_start\nFROM sem_cryocycles\nWHERE instrument_id = $instrument\n  AND param_name IN ('Autoloader', 'Column')\nGROUP BY param_name\nORDER BY param_name\n",
+                        "rawSql": "-- Days cold: days since the end of the last cool-down of the Autoloader and Column (sem_cryocycles: after a\n-- cryo cycle or a warm-up, not a re-cool of a cold module)\nSELECT\n  param_name,\n  CURRENT_DATE - MAX(end_time)::date AS days_since_cryocycle_start\nFROM sem_cryocycles\nWHERE instrument_id = $instrument\n  AND param_name IN ('Autoloader', 'Column')\n  AND cycle_type = 'cool-down'\n  AND is_complete\nGROUP BY param_name\nORDER BY param_name\n",
                         "sql": {
                           "columns": [
                             {
@@ -298,7 +298,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- Days since the start of the last cryo stage warm-up (systems with a cryo stage thermometer, e.g. Aquilos:\n-- sem_cryocycles CryoStage)\nSELECT\n  CURRENT_DATE - MAX(start_time)::date AS days_since_cryocycle_start\nFROM sem_cryocycles\nWHERE instrument_id = $instrument\n  AND param_name = 'CryoStage'\nHAVING MAX(start_time) IS NOT NULL\n",
+                        "rawSql": "-- Days cold: days since the end of the last cool-down of the cryo stage (systems with a cryo stage thermometer,\n-- e.g. Aquilos: sem_cryocycles CryoStage)\nSELECT\n  CURRENT_DATE - MAX(end_time)::date AS days_since_cryocycle_start\nFROM sem_cryocycles\nWHERE instrument_id = $instrument\n  AND param_name = 'CryoStage'\n  AND cycle_type = 'cool-down'\n  AND is_complete\nHAVING MAX(end_time) IS NOT NULL\n",
                         "sql": {
                           "columns": [
                             {
@@ -1227,7 +1227,7 @@
           {
             "kind": "RowsLayoutRow",
             "spec": {
-              "title": "Last cryo cycle/warm-up",
+              "title": "Days cold",
               "collapse": false,
               "layout": {
                 "kind": "GridLayout",
