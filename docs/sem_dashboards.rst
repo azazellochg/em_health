@@ -71,7 +71,7 @@ Pressure, axes movements, temperatures, and LN levels are continuously monitored
 - Verify the reproducibility of axes movements
 - Track autoloader components temperatures
 - Track LN dewar refilling frequency
-- Display average autoloader cryo cycle duration and number of cassette loads since
+- Display average autoloader cryo cycle duration and number of cassette loads since the last cryo cycle or warm-up
 - Monitor temperature recovery of the CRT and docker after cassette loading
 
 .. image:: /_static/sem/dash-al.png
