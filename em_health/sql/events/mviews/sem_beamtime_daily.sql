@@ -6,7 +6,7 @@
    - chamber: vacuum actions (Pumping, Venting, Vented, PlasmaCleaning, Busy) from raw data: the chamber state is
      logged only when it changes, a cagg has no row for a day without a change. Unknown and Uninitialized (the
      software does not know the state, e.g. after a restart) and Pumped are no vacuum actions.
-   - cryocycle: sem_cryocycles. Cryo cycles of the autoloader and the column overlap: they are merged per instrument.
+   - cryocycle: sem_cryocycles (cryo cycles only, not warm-ups). Cryo cycles of the autoloader and the column overlap: they are merged per instrument.
    The off periods are cut out of all other states: during a gap in the data the last state would go on
    (e.g. a beam unblanked when the server went down), and a state during a shutdown would be counted twice.
    Note: if a system is cryocycling and any beam is used, the total usage may be > 100%
@@ -53,6 +53,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.sem_beamtime_daily AS
     periods AS (
       SELECT instrument_id, 'cryocycle' AS state, start_time, end_time
       FROM events.sem_cryocycles
+      WHERE cycle_type = 'cryo cycle'
 
       UNION ALL
 
