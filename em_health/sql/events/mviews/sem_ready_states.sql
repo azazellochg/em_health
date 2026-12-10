@@ -4,7 +4,8 @@
    - FEG ExternalStateParameter is OPERATE
    - the FIB source is on: PlasmaSourceStateParameter On (plasma FIB), ExternalStateFIBParameter Idle, Acquiring,
      Maintain or Heatingonrequest (Ga FIB). A disabled Ga source has to be heated first: not ready
-   - autoloader systems: ColumnTemperatureState is Cryo or Room
+   - autoloader systems: ColumnTemperatureState is Cryo or Room. Undefined points are skipped: xT logs Undefined
+     at each start and often does not log the state again, the column stays in its previous state
    The states are logged when they change: a value holds until the next point. state is:
    - acquiring: the e-beam or the i-beam is unblanked or the FLM is running (sem_beam_daily, fib_beam_daily,
      flm_beam_daily) while the server is on, whatever the states. Gaps under 1 min between beam periods are merged.
@@ -94,7 +95,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.sem_ready_states AS
           WHERE d.instrument_id = sp.instrument_id
             AND d.param_id = sp.param_id
             AND d.time <= upper(s.span)
-            AND (sp.signal <> 'Chamber' OR d.value_num <> 0)
+            AND (sp.signal NOT IN ('Chamber', 'Column') OR d.value_num <> 0)  -- Uninitialized, Undefined
           OFFSET 0
         ) d
         LEFT JOIN events.enum_values e
