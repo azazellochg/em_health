@@ -36,12 +36,11 @@ Version 0.1a13
 
 **Dashboards**
 
-* new TEM Fleet overview: health matrix, ready states timeline, uptime and state charts, not ready periods. The old one is renamed Specimen & data throughput
-* TEM dashboards in Fleet, System and Modules subfolders with a dropdown menu per subfolder. The hidden sourceTEM variable is removed, queries use the default tem datasource
+* new TEM and SEM Fleet overview: health matrix, ready states timeline, uptime and state charts, not ready periods.
+* TEM/SEM dashboards in Fleet, System and Modules subfolders with a dropdown menu per subfolder. The hidden sourceTEM variable is removed, queries use the default tem datasource
 * TEM Service info: latest FEG operate time, ion getter pump lifetimes, Falcon accumulated dose, total loads and sample transfers, PC disk power-on time
 * new TEM panels: PC Health Reallocated Sector Count, Detectors dark current, Autoloader axis errors (count and last errors), Autoloader PPal base pressure (from tem_ppal_base_daily)
 * SEM: Fleet overview temperature state pie chart per instrument. Apertures BDA panel reads its last replacement from the new mview. GIS daily usage is averaged over all days of the time range
-* SEM dashboards in Fleet, System and Modules subfolders with a dropdown menu per subfolder, like TEM. The Alerts dashboard is removed, new Service info dashboard. SEM queries keep the hidden sourceSEM datasource variable (sem is not the default datasource)
 
 
 Version 0.1a12
