@@ -151,7 +151,8 @@ class TestEMHealth(unittest.TestCase):
                     self.assertLessEqual(set(s.deps), set(db_stats.registry(db)))
 
         sem = db_stats.registry("sem")
-        self.assertEqual(db_stats.downstream(sem, ["events.em_off"]), {"events.em_off", "events.sem_beamtime_daily"})
+        self.assertEqual(db_stats.downstream(sem, ["events.em_off"]), {"events.em_off", "events.sem_ready_states",
+                                                                      "events.sem_beamtime_daily"})
         self.assertEqual(db_stats.ordered(sem, db_stats.upstream(sem, ["events.sem_pressure_monthly"])),
                          ["events.sem_pressure_hourly", "events.sem_pressure_daily", "events.sem_pressure_monthly"])
 

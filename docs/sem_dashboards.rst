@@ -52,7 +52,7 @@ Productivity
 This view shows per-instrument counters and time series:
 
 - autoloader cartridges/cassettes (Arctis only)
-- beam time over time
+- beam time: pie chart of the ion beam, electron beam and iFLM time, the rest of the time range is not acquiring
 - PFIB gas type usage (Arctis only) over time
 - GIS usage over time
 

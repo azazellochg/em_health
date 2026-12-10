@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4350492f-ef51-4e3f-a22b-14c66eee6a97",
-    "generation": 6,
-    "creationTimestamp": "2026-12-10T12:16:32Z",
+    "generation": 5,
+    "creationTimestamp": "2026-12-10T12:24:06Z",
     "labels": {},
     "annotations": {}
   },
@@ -108,7 +108,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "WITH combined AS (\n    SELECT day, state, seconds\n    FROM sem_beamtime_daily\n    WHERE instrument_id = $instrument \n    AND $__timeFilter(day)\n\n    UNION ALL\n\n    SELECT\n        day,\n        'Unknown' AS state,\n        GREATEST(86400 - SUM(seconds), 0) AS seconds\n    FROM sem_beamtime_daily\n    WHERE instrument_id = $instrument \n    AND $__timeFilter(day)\n    GROUP BY day\n)\nSELECT\n    state,\n    SUM(seconds) AS duration_seconds,\n    ROUND(100.0 * SUM(seconds) / NULLIF(SUM(SUM(seconds)) OVER (), 0), 2) AS percentage\nFROM combined\nGROUP BY state\nORDER BY percentage DESC\n",
+                        "rawSql": "SELECT\n  state,\n  SUM(seconds) AS duration_seconds,\n  ROUND(\n    100.0 * SUM(seconds) / NULLIF(SUM(SUM(seconds)) OVER (), 0),\n    2\n  ) AS percentage\nFROM\n  sem_beamtime_daily\nWHERE\n  instrument_id = $instrument\n  AND $__timeFilter(day)\nGROUP BY\n  state\nORDER BY\n  percentage DESC",
                         "sql": {
                           "columns": [
                             {
