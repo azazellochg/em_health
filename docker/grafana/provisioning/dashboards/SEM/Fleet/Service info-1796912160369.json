@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0330-47fd-94a8-6855b3f44893",
-    "generation": 5,
-    "creationTimestamp": "2026-12-08T13:44:36Z",
+    "generation": 2,
+    "creationTimestamp": "2026-12-10T14:14:35Z",
     "labels": {},
     "annotations": {}
   },
@@ -82,7 +82,7 @@
                       },
                       "labels": {
                         "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "sem"
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
                       }
                     },
                     "refId": "A",
@@ -106,359 +106,6 @@
               },
               "fieldConfig": {
                 "defaults": {
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "value": 0,
-                        "color": "green"
-                      }
-                    ]
-                  },
-                  "color": {
-                    "mode": "thresholds"
-                  },
-                  "custom": {
-                    "align": "center",
-                    "cellOptions": {
-                      "type": "auto"
-                    },
-                    "footer": {
-                      "reducers": []
-                    },
-                    "inspect": false
-                  }
-                },
-                "overrides": []
-              }
-            }
-          }
-        }
-      },
-      "panel-27": {
-        "kind": "Panel",
-        "spec": {
-          "id": 27,
-          "title": "FEG operate time",
-          "description": "Latest FEG operation time counter. It restarts from 0 at each FEG start (ramp to Operate), except on a cold FEG where it keeps counting",
-          "links": [],
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "grafana-postgresql-datasource",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "${sourceSEM}"
-                      },
-                      "spec": {
-                        "dataset": "tem",
-                        "editorMode": "code",
-                        "format": "table",
-                        "rawQuery": true,
-                        "rawSql": "-- latest FEG operate time counter (resets at each FEG start except on a cold FEG)\nSELECT\n  i.name AS \"Instrument\",\n  ROUND((d.value_num / 3600)::numeric) AS \"Hours\",\n  ROUND((d.value_num / (365.25 * 86400))::numeric, 1) AS \"Years\"\nFROM\n  instruments i\n  JOIN parameters p ON p.instrument_id = i.id\n  AND p.param_name = 'OperationTimeCounter'\n  CROSS JOIN LATERAL (\n    SELECT\n      d.value_num\n    FROM\n      data d\n    WHERE\n      d.instrument_id = i.id\n      AND d.param_id = p.param_id\n    ORDER BY\n      d.time DESC\n    LIMIT\n      1\n  ) d\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nORDER BY\n  i.name\n",
-                        "sql": {
-                          "columns": [
-                            {
-                              "parameters": [],
-                              "type": "function"
-                            }
-                          ],
-                          "groupBy": [
-                            {
-                              "property": {
-                                "type": "string"
-                              },
-                              "type": "groupBy"
-                            }
-                          ],
-                          "limit": 50
-                        }
-                      }
-                    },
-                    "refId": "A",
-                    "hidden": false
-                  }
-                }
-              ],
-              "transformations": [],
-              "queryOptions": {}
-            }
-          },
-          "vizConfig": {
-            "kind": "VizConfig",
-            "group": "table",
-            "version": "13.3.1",
-            "spec": {
-              "options": {
-                "cellHeight": "sm",
-                "showHeader": true,
-                "zebraStriping": false
-              },
-              "fieldConfig": {
-                "defaults": {
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "value": 0,
-                        "color": "green"
-                      }
-                    ]
-                  },
-                  "color": {
-                    "mode": "thresholds"
-                  },
-                  "custom": {
-                    "align": "center",
-                    "cellOptions": {
-                      "type": "auto"
-                    },
-                    "footer": {
-                      "reducers": []
-                    },
-                    "inspect": false
-                  }
-                },
-                "overrides": [
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Years"
-                    },
-                    "properties": [
-                      {
-                        "id": "thresholds",
-                        "value": {
-                          "mode": "absolute",
-                          "steps": [
-                            {
-                              "color": "transparent",
-                              "value": 0
-                            },
-                            {
-                              "color": "yellow",
-                              "value": 5
-                            }
-                          ]
-                        }
-                      },
-                      {
-                        "id": "custom.cellOptions",
-                        "value": {
-                          "type": "color-background"
-                        }
-                      }
-                    ]
-                  }
-                ]
-              }
-            }
-          }
-        }
-      },
-      "panel-28": {
-        "kind": "Panel",
-        "spec": {
-          "id": 28,
-          "title": "IGP total lifetime (years)",
-          "description": "Latest total lifetime counter of each ion getter pump",
-          "links": [],
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "grafana-postgresql-datasource",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "${sourceSEM}"
-                      },
-                      "spec": {
-                        "dataset": "tem",
-                        "editorMode": "code",
-                        "format": "table",
-                        "rawQuery": true,
-                        "rawSql": "-- latest total lifetime of each ion getter pump in years\nWITH pumps AS (\n  SELECT\n    p.instrument_id,\n    p.param_id,\n    substring(p.param_name FROM '^IGP([a-z]+)') AS pump\n  FROM\n    parameters p\n  WHERE\n    p.param_name IN ('IGPfLeadTime', 'IGPcoLeadTime', 'IGPcoTotalLifetime', 'IGPclLeadTime', 'IGPclTotalLifetime',\n                     'IGPaTotalLifetime', 'IGPbTotalLifetime')\n)\nSELECT\n  i.name AS \"Instrument\",\n  MAX(d.years) FILTER (WHERE p.pump = 'f') AS \"IGPf\",\n  MAX(d.years) FILTER (WHERE p.pump = 'co') AS \"IGPco\",\n  MAX(d.years) FILTER (WHERE p.pump = 'cl') AS \"IGPcl\",\n  MAX(d.years) FILTER (WHERE p.pump = 'a') AS \"IGPa\",\n  MAX(d.years) FILTER (WHERE p.pump = 'b') AS \"IGPb\"\nFROM\n  instruments i\n  JOIN pumps p ON p.instrument_id = i.id\n  CROSS JOIN LATERAL (\n    SELECT\n      d.value_num / (365.25 * 86400) AS years\n    FROM\n      data d\n    WHERE\n      d.instrument_id = i.id\n      AND d.param_id = p.param_id\n    ORDER BY\n      d.time DESC\n    LIMIT\n      1\n  ) d\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nGROUP BY\n  i.name\nORDER BY\n  i.name\n",
-                        "sql": {
-                          "columns": [
-                            {
-                              "parameters": [],
-                              "type": "function"
-                            }
-                          ],
-                          "groupBy": [
-                            {
-                              "property": {
-                                "type": "string"
-                              },
-                              "type": "groupBy"
-                            }
-                          ],
-                          "limit": 50
-                        }
-                      }
-                    },
-                    "refId": "A",
-                    "hidden": false
-                  }
-                }
-              ],
-              "transformations": [],
-              "queryOptions": {}
-            }
-          },
-          "vizConfig": {
-            "kind": "VizConfig",
-            "group": "table",
-            "version": "13.3.1",
-            "spec": {
-              "options": {
-                "cellHeight": "sm",
-                "showHeader": true,
-                "zebraStriping": false
-              },
-              "fieldConfig": {
-                "defaults": {
-                  "decimals": 1,
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "value": 0,
-                        "color": "green"
-                      }
-                    ]
-                  },
-                  "color": {
-                    "mode": "thresholds"
-                  },
-                  "custom": {
-                    "align": "center",
-                    "cellOptions": {
-                      "type": "auto"
-                    },
-                    "footer": {
-                      "reducers": []
-                    },
-                    "inspect": false
-                  }
-                },
-                "overrides": [
-                  {
-                    "matcher": {
-                      "id": "byType",
-                      "options": "number"
-                    },
-                    "properties": [
-                      {
-                        "id": "thresholds",
-                        "value": {
-                          "mode": "absolute",
-                          "steps": [
-                            {
-                              "color": "transparent",
-                              "value": 0
-                            },
-                            {
-                              "color": "yellow",
-                              "value": 10
-                            }
-                          ]
-                        }
-                      },
-                      {
-                        "id": "custom.cellOptions",
-                        "value": {
-                          "type": "color-background"
-                        }
-                      }
-                    ]
-                  }
-                ]
-              }
-            }
-          }
-        }
-      },
-      "panel-29": {
-        "kind": "Panel",
-        "spec": {
-          "id": 29,
-          "title": "Falcon accumulated dose",
-          "description": "Latest accumulated dose of each Falcon detector: dose per pixel (Falcon EC only) and the mean dose over 128x128 px subareas. A detector not in use keeps its last value",
-          "links": [],
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "grafana-postgresql-datasource",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "${sourceSEM}"
-                      },
-                      "spec": {
-                        "dataset": "tem",
-                        "editorMode": "code",
-                        "format": "table",
-                        "rawQuery": true,
-                        "rawSql": "-- latest accumulated dose of each Falcon: the dose per pixel and the mean over 128x128 px subareas\nSELECT\n  i.name AS \"Instrument\",\n  p.component AS \"Detector\",\n  MAX(d.value_num) FILTER (WHERE p.param_name = 'SensorAccumulatedDose') AS \"Accumulated dose (pe/px)\",\n  MAX(d.value_num) FILTER (WHERE p.param_name = 'MeanSensorAccumulatedDose') AS \"Mean accumulated dose (pe/px)\"\nFROM\n  instruments i\n  JOIN parameters p ON p.instrument_id = i.id\n  AND p.param_name IN ('SensorAccumulatedDose', 'MeanSensorAccumulatedDose')\n  CROSS JOIN LATERAL (\n    SELECT\n      d.value_num\n    FROM\n      data d\n    WHERE\n      d.instrument_id = i.id\n      AND d.param_id = p.param_id\n    ORDER BY\n      d.time DESC\n    LIMIT\n      1\n  ) d\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nGROUP BY\n  i.name,\n  p.component\nORDER BY\n  i.name,\n  p.component\n",
-                        "sql": {
-                          "columns": [
-                            {
-                              "parameters": [],
-                              "type": "function"
-                            }
-                          ],
-                          "groupBy": [
-                            {
-                              "property": {
-                                "type": "string"
-                              },
-                              "type": "groupBy"
-                            }
-                          ],
-                          "limit": 50
-                        }
-                      }
-                    },
-                    "refId": "A",
-                    "hidden": false
-                  }
-                }
-              ],
-              "transformations": [],
-              "queryOptions": {}
-            }
-          },
-          "vizConfig": {
-            "kind": "VizConfig",
-            "group": "table",
-            "version": "13.3.1",
-            "spec": {
-              "options": {
-                "cellHeight": "sm",
-                "showHeader": true,
-                "zebraStriping": false
-              },
-              "fieldConfig": {
-                "defaults": {
-                  "unit": "sci",
-                  "decimals": 2,
                   "thresholds": {
                     "mode": "absolute",
                     "steps": [
@@ -493,7 +140,7 @@
         "spec": {
           "id": 30,
           "title": "Total loads",
-          "description": "Latest lifetime counters: autoloader cartridge and cassette loads, SemiAutoloader sample transfers",
+          "description": "",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -514,7 +161,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- latest lifetime load counters: autoloader cartridges and cassettes, SemiAutoloader sample transfers\nSELECT\n  i.name AS \"Instrument\",\n  MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCartridgeCounter') AS \"Cartridges\",\n  MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCassetteCounter') AS \"Cassettes\",\n  MAX(d.value_num) FILTER (WHERE p.param_name = 'SampleTransferCount') AS \"Sample transfers\"\nFROM\n  instruments i\n  JOIN parameters p ON p.instrument_id = i.id\n  AND p.param_name IN ('LoadCartridgeCounter', 'LoadCassetteCounter', 'SampleTransferCount')\n  CROSS JOIN LATERAL (\n    SELECT\n      d.value_num\n    FROM\n      data d\n    WHERE\n      d.instrument_id = i.id\n      AND d.param_id = p.param_id\n    ORDER BY\n      d.time DESC\n    LIMIT\n      1\n  ) d\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nGROUP BY\n  i.name\nORDER BY\n  i.name\n",
+                        "rawSql": "-- latest lifetime load counters: autoloader cartridges and cassettes\nSELECT\n  i.name AS \"Instrument\",\n  MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCartridgeCounter') AS \"Cartridges\",\n  MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCassetteCounter') AS \"Cassettes\"\nFROM\n  instruments i\n  JOIN parameters p ON p.instrument_id = i.id\n  AND p.param_name IN ('LoadCartridgeCounter', 'LoadCassetteCounter')\n  CROSS JOIN LATERAL (\n    SELECT\n      d.value_num\n    FROM\n      data d\n    WHERE\n      d.instrument_id = i.id\n      AND d.param_id = p.param_id\n    ORDER BY\n      d.time DESC\n    LIMIT\n      1\n  ) d\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nGROUP BY\n  i.name\nORDER BY\n  i.name\n",
                         "sql": {
                           "columns": [
                             {
@@ -532,6 +179,10 @@
                           ],
                           "limit": 50
                         }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
                       }
                     },
                     "refId": "A",
@@ -585,12 +236,12 @@
           }
         }
       },
-      "panel-31": {
+      "panel-32": {
         "kind": "Panel",
         "spec": {
-          "id": 31,
-          "title": "PC disks power-on time (years)",
-          "description": "Latest power-on time of each microscope PC disk in years (S.M.A.R.T. attribute 9, power-on hours)",
+          "id": 32,
+          "title": "",
+          "description": "",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -607,11 +258,10 @@
                         "name": "${sourceSEM}"
                       },
                       "spec": {
-                        "dataset": "tem",
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- latest power-on time of each microscope PC disk in years (S.M.A.R.T. attribute 9, hours)\nSELECT\n  i.name AS \"Instrument\",\n  MAX(d.years) FILTER (WHERE p.component = 'SMART_SystemDisk') AS \"System disk\",\n  MAX(d.years) FILTER (WHERE p.component = 'SMART_DataDisk') AS \"Data disk\",\n  MAX(d.years) FILTER (WHERE p.component = 'SMART_BackupDisk') AS \"Backup disk\",\n  MAX(d.years) FILTER (WHERE p.component NOT IN ('SMART_SystemDisk', 'SMART_DataDisk', 'SMART_BackupDisk')) AS \"Other disk\"\nFROM\n  instruments i\n  JOIN parameters p ON p.instrument_id = i.id\n  AND p.param_name ~ '^SMART_.*_9$'\n  CROSS JOIN LATERAL (\n    SELECT\n      d.value_num / (365.25 * 24) AS years\n    FROM\n      data d\n    WHERE\n      d.instrument_id = i.id\n      AND d.param_id = p.param_id\n    ORDER BY\n      d.time DESC\n    LIMIT\n      1\n  ) d\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nGROUP BY\n  i.name\nORDER BY\n  i.name\n",
+                        "rawSql": "-- latest consumable lifetime counters in hours, one row per instrument and consumable: the plasma FIB source\n-- (SourceAgeParameter), the Ga LMIS (OperatingTimeFIBParameter) and the valve open time of each GIS. The panel turns the\n-- rows into an instrument x consumable table, missing counters are N/A\nWITH counters AS (\n  SELECT\n    p.instrument_id,\n    p.param_id,\n    CASE lower(p.param_name)\n      WHEN 'sourceageparameter' THEN 'PFIB source'\n      WHEN 'operatingtimefibparameter' THEN 'LMIS'\n      ELSE p.component\n    END AS consumable,\n    CASE p.storage_unit WHEN 's' THEN 3600 WHEN 'min' THEN 60 ELSE 1 END AS per_hour\n  FROM\n    parameters p\n  WHERE\n    (lower(p.component) = 'fib' AND lower(p.param_name) IN ('sourceageparameter', 'operatingtimefibparameter'))\n    -- GIS valve open time counter of each GIS (GIS1ValveOpenTimeParameter, ...)\n    OR (lower(p.subsystem) = 'gises' AND lower(p.param_name) ~ '^gis[0-9]+valveopentimeparameter$')\n)\nSELECT\n  i.name AS \"Instrument\",\n  -- an instrument without any counter still gets a row\n  COALESCE(c.consumable, 'PFIB source') AS \"Consumable\",\n  d.hours AS \"Hours\"\nFROM\n  instruments i\n  LEFT JOIN counters c ON c.instrument_id = i.id\n  LEFT JOIN LATERAL (\n    -- the GIS counter sometimes logs a single 0\n    SELECT\n      x.value_num / c.per_hour AS hours\n    FROM\n      data x\n    WHERE\n      x.instrument_id = i.id\n      AND x.param_id = c.param_id\n      AND (c.consumable IN ('PFIB source', 'LMIS') OR x.value_num > 0)\n    ORDER BY\n      x.time DESC\n    LIMIT\n      1\n  ) d ON TRUE\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\n-- the table columns in the order of the rows\nORDER BY\n  ARRAY_POSITION(ARRAY['PFIB source', 'LMIS'], COALESCE(c.consumable, 'PFIB source')) NULLS LAST,\n  2,\n  1\n",
                         "sql": {
                           "columns": [
                             {
@@ -629,6 +279,10 @@
                           ],
                           "limit": 50
                         }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
                       }
                     },
                     "refId": "A",
@@ -636,7 +290,34 @@
                   }
                 }
               ],
-              "transformations": [],
+              "transformations": [
+                {
+                  "kind": "Transformation",
+                  "group": "groupingToMatrix",
+                  "spec": {
+                    "options": {
+                      "columnField": "Consumable",
+                      "emptyValue": "null",
+                      "rowField": "Instrument",
+                      "valueField": "Hours"
+                    }
+                  }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "organize",
+                  "spec": {
+                    "options": {
+                      "excludeByName": {},
+                      "includeByName": {},
+                      "indexByName": {},
+                      "renameByName": {
+                        "Instrument\\Consumable": "Instrument"
+                      }
+                    }
+                  }
+                }
+              ],
               "queryOptions": {}
             }
           },
@@ -648,23 +329,31 @@
               "options": {
                 "cellHeight": "sm",
                 "showHeader": true,
+                "sortBy": [
+                  {
+                    "desc": false,
+                    "displayName": "GIS1"
+                  }
+                ],
                 "zebraStriping": false
               },
               "fieldConfig": {
                 "defaults": {
+                  "unit": "hours",
                   "decimals": 1,
                   "thresholds": {
                     "mode": "absolute",
                     "steps": [
                       {
                         "value": 0,
-                        "color": "green"
+                        "color": "light-green"
                       }
                     ]
                   },
                   "color": {
                     "mode": "thresholds"
                   },
+                  "noValue": "N/A",
                   "custom": {
                     "align": "center",
                     "cellOptions": {
@@ -676,7 +365,78 @@
                     "inspect": false
                   }
                 },
-                "overrides": []
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "LMIS"
+                    },
+                    "properties": [
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "light-green",
+                              "value": 0
+                            },
+                            {
+                              "color": "light-orange",
+                              "value": 1000
+                            },
+                            {
+                              "color": "light-red",
+                              "value": 1500
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-background"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "GIS1"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.cellOptions",
+                        "value": {
+                          "type": "color-background"
+                        }
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "light-green",
+                              "value": 0
+                            },
+                            {
+                              "color": "light-orange",
+                              "value": 100
+                            },
+                            {
+                              "color": "#EAB839",
+                              "value": 120
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
               }
             }
           }
@@ -702,7 +462,7 @@
                         "x": 0,
                         "y": 0,
                         "width": 24,
-                        "height": 8,
+                        "height": 5,
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-26"
@@ -717,7 +477,7 @@
           {
             "kind": "RowsLayoutRow",
             "spec": {
-              "title": "Source and vacuum",
+              "title": "Fleet consumables",
               "collapse": false,
               "layout": {
                 "kind": "GridLayout",
@@ -728,24 +488,11 @@
                       "spec": {
                         "x": 0,
                         "y": 0,
-                        "width": 8,
-                        "height": 8,
+                        "width": 24,
+                        "height": 5,
                         "element": {
                           "kind": "ElementReference",
-                          "name": "panel-27"
-                        }
-                      }
-                    },
-                    {
-                      "kind": "GridLayoutItem",
-                      "spec": {
-                        "x": 8,
-                        "y": 0,
-                        "width": 16,
-                        "height": 8,
-                        "element": {
-                          "kind": "ElementReference",
-                          "name": "panel-28"
+                          "name": "panel-32"
                         }
                       }
                     }
@@ -757,7 +504,7 @@
           {
             "kind": "RowsLayoutRow",
             "spec": {
-              "title": "Detectors and specimen loads",
+              "title": "Specimen loads",
               "collapse": false,
               "layout": {
                 "kind": "GridLayout",
@@ -769,50 +516,10 @@
                         "x": 0,
                         "y": 0,
                         "width": 10,
-                        "height": 8,
+                        "height": 5,
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-30"
-                        }
-                      }
-                    },
-                    {
-                      "kind": "GridLayoutItem",
-                      "spec": {
-                        "x": 10,
-                        "y": 0,
-                        "width": 14,
-                        "height": 8,
-                        "element": {
-                          "kind": "ElementReference",
-                          "name": "panel-29"
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          {
-            "kind": "RowsLayoutRow",
-            "spec": {
-              "title": "Microscope PC",
-              "collapse": false,
-              "layout": {
-                "kind": "GridLayout",
-                "spec": {
-                  "items": [
-                    {
-                      "kind": "GridLayoutItem",
-                      "spec": {
-                        "x": 0,
-                        "y": 0,
-                        "width": 14,
-                        "height": 8,
-                        "element": {
-                          "kind": "ElementReference",
-                          "name": "panel-31"
                         }
                       }
                     }
@@ -944,7 +651,7 @@
             },
             "labels": {
               "grafana.app/export-label": "grafana-postgresql-datasource-1",
-              "grafana.app/export-datasource-name": "sem"
+              "grafana.app/export-datasource-name": "${sourceSEM}"
             }
           },
           "regex": "",
