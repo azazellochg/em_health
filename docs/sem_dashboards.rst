@@ -105,7 +105,7 @@ Column
 
 This view displays:
 
-- HVG pressure for chamber vacuum
+- Chamber base pressure: daily median of the HVG pressure while the chamber is pumped
 - Column cryo cycle frequency and duration
 - GIS usage summary
 - PVP lifetime and states

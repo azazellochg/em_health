@@ -34,6 +34,7 @@ Version 0.1a13
 * new sem_fleet_signals view, like tem_fleet_signals: chamber vacuum, FEG and FIB source states, stage and aperture errors of the last 24 h, IGP pressures, column and autoloader dewars, SystemStatus of the optics, cooling water, compressed air, GIS, sputter coater and detectors
 * new sem_ready_states view, like tem_ready_states: acquiring (e-beam, i-beam or FLM in use), cryo cycle (column cryo cycles, warm-ups and cool-downs, Aquilos cryo stage warm-ups and cool-downs), ready (chamber pumped, FEG operate, FIB source on, column Cryo or Room on autoloader systems, Undefined logged at xT start is skipped), not ready with the failing states, off and no data
 * new sem_ppal_base_daily mview, like tem_ppal_base_daily: daily median of the Arctis autoloader base pressure
+* new sem_chamber_base_daily mview: daily median of the chamber base pressure (HVG every 10 min while the chamber is pumped, outside server off periods)
 
 **Dashboards**
 
@@ -43,6 +44,7 @@ Version 0.1a13
 * new TEM panels: PC Health Reallocated Sector Count, Detectors dark current, Autoloader axis errors (count and last errors), Autoloader PPal base pressure (from tem_ppal_base_daily)
 * SEM Service info: Fleet consumables table with the PFIB source age, the LMIS operating time and the GIS valve open time per instrument
 * SEM Autoloader like the TEM one: PPal base pressure (from sem_ppal_base_daily) instead of the raw PPal, axis errors (count and last errors), faster CRT and docker temperature recovery
+* SEM Column: chamber base pressure (daily median, from sem_chamber_base_daily) replaces the rolling HVG median
 * SEM: Fleet overview temperature state pie chart per instrument. Apertures BDA panel reads its last replacement from the new mview. GIS daily usage is averaged over all days of the time range
 
 

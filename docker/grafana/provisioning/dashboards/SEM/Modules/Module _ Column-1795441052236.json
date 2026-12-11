@@ -305,8 +305,8 @@
         "kind": "Panel",
         "spec": {
           "id": 44,
-          "title": "Base vacuum",
-          "description": "HVG pressure when the chamber is pumped",
+          "title": "Chamber base pressure (daily median)",
+          "description": "Daily median of Chamber.HVG while the chamber is pumped, outside server off periods: the last known HVG every 10 min in these periods",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -324,9 +324,9 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "format": "table",
+                        "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "WITH chamber_state_param AS (\n    SELECT param_id, enum_id\n    FROM parameters\n    WHERE\n        instrument_id = $instrument\n        AND subsystem = 'Vacuum'\n        AND component = 'Chamber'\n        AND param_name = 'Chamber.StateSC'\n),\npumped_value AS (\n    SELECT\n        e.value AS pumped_value_num,\n        p.param_id\n    FROM chamber_state_param p\n    JOIN enum_values e ON e.enum_id = p.enum_id\n    WHERE e.member_name = 'Pumped'\n),\nraw_states AS (\n    SELECT state_agg(v.time, v.value_num::bigint) AS agg\n    FROM\n      chamber_state_param p\n      CROSS JOIN LATERAL (\n        SELECT\n          v.*\n        FROM\n          data v\n        WHERE\n          v.param_id = p.param_id\n          AND v.instrument_id = $instrument\n          AND $__timeFilter(v.time)\n        OFFSET 0\n      ) v\n  ),\npumped_states AS (\n    SELECT start_time, end_time\n    FROM state_periods(\n        (SELECT agg FROM raw_states),\n        (SELECT pumped_value_num FROM pumped_value)::bigint\n        )\n),\npressure_param AS (\n    SELECT param_id\n    FROM parameters\n    WHERE\n      instrument_id = $instrument\n      AND component = 'Chamber'\n      AND param_name = 'Chamber.HVG'\n),\n-- hourly percentile sketches of the pressure while pumped\nhourly AS (\n    SELECT\n        time_bucket('1 hour', v.time) AS hour,\n        percentile_agg(v.value_num) AS agg\n    FROM\n      pressure_param p\n      CROSS JOIN LATERAL (\n        SELECT\n          v.*\n        FROM\n          data v\n        WHERE\n          v.param_id = p.param_id\n          AND v.instrument_id = $instrument\n          AND $__timeFilter(v.time)\n        OFFSET 0\n      ) v\n    JOIN pumped_states r\n        ON v.time >= r.start_time\n        AND v.time <= r.end_time\n    GROUP BY 1\n  )\n-- median of the last 24 hours, one point per hour\nSELECT\n    hour AS time,\n    approx_percentile(\n        0.5,\n        rollup(agg)\n            OVER (\n                ORDER BY hour\n                RANGE BETWEEN INTERVAL '23 hours' PRECEDING AND CURRENT ROW\n            )\n    ) AS \"Rolling 24-hour median HVG pressure\"\nFROM hourly\nORDER BY hour;\n",
+                        "rawSql": "-- daily median of the chamber base pressure (sem_chamber_base_daily)\nSELECT\n  day AS time,\n  base_pressure AS \"Chamber base pressure\"\nFROM sem_chamber_base_daily\nWHERE instrument_id = $instrument\n  AND $__timeFilter(day)\nORDER BY day",
                         "sql": {
                           "columns": [
                             {
@@ -350,7 +350,7 @@
                         "grafana.app/export-datasource-name": "${sourceSEM}"
                       }
                     },
-                    "refId": "A",
+                    "refId": "HVG pressure",
                     "hidden": false
                   }
                 }
@@ -366,7 +366,11 @@
             "spec": {
               "options": {
                 "legend": {
-                  "calcs": [],
+                  "calcs": [
+                    "min",
+                    "max",
+                    "median"
+                  ],
                   "displayMode": "list",
                   "placement": "bottom",
                   "showLegend": true
@@ -413,14 +417,15 @@
                       "tooltip": false,
                       "viz": false
                     },
-                    "insertNulls": false,
+                    "insertNulls": 90000000,
                     "lineInterpolation": "linear",
                     "lineWidth": 1,
                     "pointSize": 5,
                     "scaleDistribution": {
-                      "type": "linear"
+                      "log": 10,
+                      "type": "log"
                     },
-                    "showPoints": "auto",
+                    "showPoints": "always",
                     "showValues": false,
                     "spanNulls": false,
                     "stacking": {
@@ -563,7 +568,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "WITH cagg AS (\n  SELECT\n    p.enum_id,\n    state_agg(d.time, d.value_num :: int) AS agg\n  FROM\n    data d\n    JOIN parameters p USING (instrument_id, param_id)\n  WHERE\n    d.instrument_id = $instrument \n    AND $__timeFilter(d.time)\n    AND p.component = 'Chamber'\n    AND p.param_name = 'Chamber.Mode'\n  GROUP BY\n    p.enum_id\n)\n\nSELECT\n  ev.member_name AS state,\n  COUNT(*) AS \"Count\"\nFROM\n  cagg\n  CROSS JOIN LATERAL state_int_timeline(agg) s\n  JOIN enum_values ev ON ev.enum_id = cagg.enum_id AND ev.value = s.state\nGROUP BY ev.member_name\nORDER BY \"Count\" DESC",
+                        "rawSql": "WITH cagg AS (\n  SELECT\n    p.enum_id,\n    state_agg(d.time, d.value_num :: int) AS agg\n  FROM\n    parameters p\n    CROSS JOIN LATERAL (\n      SELECT\n        d.*\n      FROM\n        data d\n      WHERE\n        d.param_id = p.param_id\n        AND d.instrument_id = $instrument\n        AND $__timeFilter(d.time)\n      OFFSET 0\n    ) d\n  WHERE\n    p.instrument_id = $instrument\n    AND p.component = 'Chamber'\n    AND p.param_name = 'Chamber.Mode'\n  GROUP BY\n    p.enum_id\n)\n\nSELECT\n  ev.member_name AS state,\n  COUNT(*) AS \"Count\"\nFROM\n  cagg\n  CROSS JOIN LATERAL state_int_timeline(agg) s\n  JOIN enum_values ev ON ev.enum_id = cagg.enum_id AND ev.value = s.state\nGROUP BY ev.member_name\nORDER BY \"Count\" DESC",
                         "sql": {
                           "columns": [
                             {
@@ -877,7 +882,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "WITH cagg AS (\n  SELECT\n    p.enum_id,\n    state_agg(d.time, d.value_num :: int) AS agg\n  FROM\n    data d\n    JOIN parameters p USING (instrument_id, param_id)\n  WHERE\n    d.instrument_id = $instrument \n    AND $__timeFilter(d.time)\n    AND p.component = 'Stage'\n    AND p.param_name = 'ActiveHolder'\n  GROUP BY\n    p.enum_id\n)\n\nSELECT\n  ev.member_name AS \"Holder\",\n  COUNT(*) AS \"Count\"\nFROM\n  cagg\n  CROSS JOIN LATERAL state_int_timeline(agg) s\n  JOIN enum_values ev ON ev.enum_id = cagg.enum_id AND ev.value = s.state\nGROUP BY ev.member_name\nORDER BY \"Count\" DESC",
+                        "rawSql": "WITH cagg AS (\n  SELECT\n    p.enum_id,\n    state_agg(d.time, d.value_num :: int) AS agg\n  FROM\n    parameters p\n    CROSS JOIN LATERAL (\n      SELECT\n        d.*\n      FROM\n        data d\n      WHERE\n        d.param_id = p.param_id\n        AND d.instrument_id = $instrument\n        AND $__timeFilter(d.time)\n      OFFSET 0\n    ) d\n  WHERE\n    p.instrument_id = $instrument\n    AND p.component = 'Stage'\n    AND p.param_name = 'ActiveHolder'\n  GROUP BY\n    p.enum_id\n)\n\nSELECT\n  ev.member_name AS \"Holder\",\n  COUNT(*) AS \"Count\"\nFROM\n  cagg\n  CROSS JOIN LATERAL state_int_timeline(agg) s\n  JOIN enum_values ev ON ev.enum_id = cagg.enum_id AND ev.value = s.state\nGROUP BY ev.member_name\nORDER BY \"Count\" DESC",
                         "sql": {
                           "columns": [
                             {
@@ -1272,7 +1277,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "WITH cagg AS (\n  SELECT\n    p.enum_id,\n    state_agg(d.time, d.value_num :: int) AS agg\n  FROM\n    data d\n    JOIN parameters p USING (instrument_id, param_id)\n  WHERE\n    d.instrument_id = $instrument \n    AND $__timeFilter(d.time)\n    AND p.component = 'Chamber'\n    AND p.param_name = 'Chamber.StateSC'\n  GROUP BY\n    p.enum_id\n)\n\nSELECT\n  ev.member_name AS \"State\",\n  COUNT(*) AS \"Count\"\nFROM\n  cagg\n  CROSS JOIN LATERAL state_int_timeline(agg) s\n  JOIN enum_values ev ON ev.enum_id = cagg.enum_id AND ev.value = s.state\nGROUP BY ev.member_name\nORDER BY \"Count\" DESC",
+                        "rawSql": "WITH cagg AS (\n  SELECT\n    p.enum_id,\n    state_agg(d.time, d.value_num :: int) AS agg\n  FROM\n    parameters p\n    CROSS JOIN LATERAL (\n      SELECT\n        d.*\n      FROM\n        data d\n      WHERE\n        d.param_id = p.param_id\n        AND d.instrument_id = $instrument\n        AND $__timeFilter(d.time)\n      OFFSET 0\n    ) d\n  WHERE\n    p.instrument_id = $instrument\n    AND p.component = 'Chamber'\n    AND p.param_name = 'Chamber.StateSC'\n  GROUP BY\n    p.enum_id\n)\n\nSELECT\n  ev.member_name AS \"State\",\n  COUNT(*) AS \"Count\"\nFROM\n  cagg\n  CROSS JOIN LATERAL state_int_timeline(agg) s\n  JOIN enum_values ev ON ev.enum_id = cagg.enum_id AND ev.value = s.state\nGROUP BY ev.member_name\nORDER BY \"Count\" DESC",
                         "sql": {
                           "columns": [
                             {
