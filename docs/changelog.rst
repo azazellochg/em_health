@@ -33,6 +33,7 @@ Version 0.1a13
 * sem_cryocycles also lists warm-ups and cool-downs, new cycle_type column. Warm-up: Heating followed by Room on the Arctis (often run instead of a cryo cycle), the cryo stage warming up to room temperature on the Aquilos (from sem_temperature_states). Cool-down: Cooling after a cryo cycle or warm-up (not a re-cool of a cold module), the cryo stage cooling down on the Aquilos. Cryo cycles and warm-ups shorter than 30 min (was 1 h) and cool-downs shorter than 5 min are left out. Cryo cycle durations use cryo cycles only. The Fleet overview shows the days cold (since the end of the last cool-down), the Autoloader cassette loads count from the end of the last cool-down
 * new sem_fleet_signals view, like tem_fleet_signals: chamber vacuum, FEG and FIB source states, stage and aperture errors of the last 24 h, IGP pressures, column and autoloader dewars, SystemStatus of the optics, cooling water, compressed air, GIS, sputter coater and detectors
 * new sem_ready_states view, like tem_ready_states: acquiring (e-beam, i-beam or FLM in use), cryo cycle (column cryo cycles, warm-ups and cool-downs, Aquilos cryo stage warm-ups and cool-downs), ready (chamber pumped, FEG operate, FIB source on, column Cryo or Room on autoloader systems, Undefined logged at xT start is skipped), not ready with the failing states, off and no data
+* new sem_ppal_base_daily mview, like tem_ppal_base_daily: daily median of the Arctis autoloader base pressure
 
 **Dashboards**
 
@@ -41,6 +42,7 @@ Version 0.1a13
 * TEM Service info: latest FEG operate time, ion getter pump lifetimes, Falcon accumulated dose, total loads and sample transfers, PC disk power-on time
 * new TEM panels: PC Health Reallocated Sector Count, Detectors dark current, Autoloader axis errors (count and last errors), Autoloader PPal base pressure (from tem_ppal_base_daily)
 * SEM Service info: Fleet consumables table with the PFIB source age, the LMIS operating time and the GIS valve open time per instrument
+* SEM Autoloader like the TEM one: PPal base pressure (from sem_ppal_base_daily) instead of the raw PPal, axis errors (count and last errors), faster CRT and docker temperature recovery
 * SEM: Fleet overview temperature state pie chart per instrument. Apertures BDA panel reads its last replacement from the new mview. GIS daily usage is averaged over all days of the time range
 
 
