@@ -11,23 +11,26 @@ several instruments) and Modules. Each dashboard has a dropdown menu for each su
 Fleet
 ^^^^^
 
-Fleet overview
-``````````````
+Overview
+````````
 
 Current health and ready states of all active instruments. Data is imported in batches (about every 30 min) and HM
 logs most parameters only when they change, so the values are the last known ones.
 
-- Instruments, reporting (data under 2 h old), ready now, age of the oldest data and the number of alerts
-- Health matrix: one row per module (server, last data, vacuum, source, high tension, motion, column, autoloader,
-  detectors)
-  and one column per instrument from the latest values, colored by the worst state of the module. The text says
-  OK or what is not ok (e.g. EF-CCD down). An instrument without data for 2 h is grey
-- Ready states: timeline of acquiring, ready, cryo cycle, not ready, off and no data periods. Ready means server on,
-  FEG Operate, HT On and All Vacuum
+- Instruments: active instruments and the number of warning and critical signals
+- Health matrix: one row per module (last data, server, vacuum, source, high tension, motion, column, autoloader,
+  detectors) and one column per instrument from the latest values, colored by the worst state of the module. The
+  text says OK or what is not ok (e.g. EF-CCD down). An instrument without data for 2 h is grey
+- Last cryo cycle: days since the start of the last cryo cycle of the autoloader and column (CLS and microscope on
+  the Tundra), yellow after 21 days, red after 28
+- Ready states: timeline of acquiring, ready, cryo cycle, not ready, off and no data periods. Acquiring means an EPU
+  or Tomo session. Ready means server on, FEG Operate (or IGPf on for a cold FEG), HT On and All Vacuum
 - Uptime: ready time (including acquiring and cryo cycles) as % of the time with data, one gauge per instrument,
   and a pie chart per instrument with the time in each state
-- Downtime: the not ready periods with the states that failed
-- Trends (collapsed): LN2 dewar levels, IGPco pressure, last cryo cycle and FEG operation time
+- Downtime: the not ready periods of at least 5 min with the states that failed
+- Autoloader counters: cartridge and cassette loads per day and in total in the time range
+
+.. image:: /_static/tem/dash-overview.png
 
 Service info
 ````````````
@@ -42,21 +45,34 @@ Latest values (whatever the time range) of the selected instruments:
 - Total cartridge and cassette loads, sample transfers on the Tundra
 - Power-on time of the microscope PC disks in years
 
-System
-^^^^^^
+.. image:: /_static/tem/dash-service.png
 
 Specimen & data throughput
 ``````````````````````````
 
-Compares several key metrics across the selected instruments for the last 30 days
+Daily counters of the selected instruments:
 
-- Beam Time: pie chart based on the vacuum state of instrument (column valves open, closed, cryo cycle or TEM off)
-- Utilization: daily average time the instrument spent actively acquiring data with EPU or Tomo
-- Last Cryo Cycle for autoloader and column
-- Specimen Throughput: the number of cartridges and cassettes loaded daily
-- Data Throughput: the number of offloaded movies (both TFS and Gatan cameras) and total data volume (TFS cameras only)
+- Specimen throughput: autogrid and cassette loads per day
+- Data throughput: acquisitions per day (TFS and Gatan cameras) and offloaded data per day (TFS cameras only)
 
-.. image:: /_static/tem/dash-overview.png
+.. image:: /_static/tem/dash-throughput.png
+
+System
+^^^^^^
+
+Acquisition throughput
+``````````````````````
+
+EPU and Tomo statistics of one instrument:
+
+- Acquisitions: images and data volume per day and in total (data volume for TFS cameras only)
+- EPU and Tomo runs: completed and terminated runs, total running duration, total and skipped images, images per
+  run (EPU) or per day (Tomo), tilt series and search maps (Tomo)
+- Running time of EPU and Tomo sessions (automated acquisition) per day, as % of 24 h
+- EPU and Tomo acquisition speed
+- EPU drift measurements (during automated acquisition) and Tomo atlas realignment (after cartridge reloading)
+
+.. image:: /_static/tem/dash-throughput2.png
 
 Data browser
 ````````````
@@ -65,52 +81,32 @@ Mostly used for visualizing raw data from the database
 
 .. image:: /_static/tem/dash-browser.png
 
-Productivity
-````````````
+Vacuum & Temperature
+````````````````````
 
-This view shows per-instrument counters for autoloader cartridges/cassettes, acquired images, and EPU/Tomo sessions.
-The utilization and beam time bar charts provide alternative representations of running acquisition time from the main dashboard.
+Vacuum and temperatures of one instrument:
 
-For each EPU session, we track:
+- Beam time: bar chart based on the vacuum state of the instrument
+- Autoloader and column temperatures
+- IGPcl and IGPco pressure
+- PPal base pressure (daily median), as in the Autoloader dashboard
 
-- Session ID
-- Start and End Time
-- Actual Acquisition Time
-- Total Number of Images Acquired
-- Skipped Images Counter
-- Acquisition Speed
-- Terminated Status (whether the session ended with an error)
-
-For each Tomo session, we track:
-
-- Session ID
-- Start and End Time
-- Actual Acquisition Time
-- Total Number of Images, Tilt Series, and Search Maps Acquired
-- Tilt series per hour
-- Acquisition Speed
-- Terminated Status (whether the session ended with an error)
-
-.. image:: /_static/tem/dash-prod.png
+.. image:: /_static/tem/dash-vacuum-temp.png
 
 Modules
 ^^^^^^^
-
-Acquisition
-```````````
-
-A simple view to show the drift measurements done by EPU (during automated acquisition) and atlas realignment values (after cartridge reloading) from Tomo5.
 
 Autoloader
 ``````````
 
 Pressure, axes movements, temperatures, and LN levels are continuously monitored. This view helps you:
 
-- Estimate the baseline pressure of the autoloader
-- Verify the reproducibility of axes movements
+- Estimate the base pressure of the autoloader: daily median of PPal while the TMPal pump is running at 85 % speed or
+  more and the autoloader dewar is at 85 K or colder, outside server off periods. Vacuum leak factor
+- Verify the reproducibility of axes movements, count the axis errors and list the last ones
 - Track autoloader components temperatures
 - Track LN dewar refilling frequency
-- Display average autoloader cryo cycle duration and number of cassette loads since
+- Display average autoloader cryo cycle duration and number of cassette loads since the last cryo cycle
 - Monitor temperature recovery of the CRT and docker after cassette loading
 
 .. image:: /_static/tem/dash-al.png
@@ -121,9 +117,9 @@ Column
 This view displays:
 
 - Buffer cycle statistics
-- Column cryo cycle frequency and duration
-- Optics board errors
-- Lens temperatures
+- Column cryo cycle duration and time between LN refills
+- Optics board firmware errors and board status
+- Lens temperatures (1-hour and 24-hour median) and stability (12-hour max-min difference)
 - Column IGPs vacuum levels, states and lifetime
 - TMP errors
 
@@ -139,6 +135,7 @@ This dashboard monitors:
 - Energy filter and slit status
 - Projection vacuum (PIRco on Tundra, PPm on Talos and CCGp on Krios systems)
 - Screen current
+- Dark current: screen current while the screen is down and the column valves are closed
 - Sensor temperature for each camera
 
 .. image:: /_static/tem/dash-detectors.png
@@ -153,21 +150,24 @@ Tracks motion errors and reproducibility of axes movements for all stage axes an
 PC Health
 `````````
 
-Show TEM server status and typical PC stats: CPU, memory load etc.
+Shows the TEM server status and microscope PC stats: CPU and memory load, free disk space, GPU, disk and
+motherboard temperatures, reallocated and uncorrectable sector counts of the disk
 
 .. image:: /_static/tem/dash-pc.png
 
 SemiAutoloader
 ``````````````
 
-This dashboard is used for Tundra system only. It display parameters similar to the Autoloader dashboard above:
+This dashboard is used for Tundra system only. It displays parameters similar to the Autoloader dashboard above:
 
 - CLS / Gate pressure
 - Loading/unloading process stages
 - Transfer device (TD) positions deviations and motor errors
 - Temperature mode and values for CLS and microscope column
 - Column LN dewar level
-- CLS/column cryo cycle duration ans sample loads since the last cryo cycle
+- CLS/column cryo cycle duration and sample loads since the last cryo cycle
+
+.. image:: /_static/tem/dash-sal.png
 
 Source
 ``````
@@ -188,6 +188,6 @@ For C-FEG we do track extra parameters:
 - high/low temperature flash counts and duration
 - average time between flashes
 - extractor voltage vs optimal voltage
-- beam current
+- beam current and beam current ratio before/after a flash
 
 .. image:: /_static/tem/dash-source.png

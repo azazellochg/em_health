@@ -100,9 +100,6 @@ Syntax
 Statistics
 ----------
 
-Description
-^^^^^^^^^^^
-
 The dashboards read daily statistics like autoloader counters, EPU/Tomo sessions, pressures etc. from continuous
 aggregates (caggs), materialized views and views. Create them once after you have imported a large batch of
 historical data, they are refreshed automatically afterwards.
@@ -121,8 +118,6 @@ works out the dependencies between the views:
 * ``refresh``: refreshes the views now (caggs over the whole history), then the views that read from them,
   e.g. after importing historical data.
 
-Syntax
-^^^^^^
 
 .. code-block::
 
