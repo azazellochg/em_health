@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0345-47fd-94a8-684457567800",
-    "generation": 3,
-    "creationTimestamp": "2026-11-17T16:11:50Z",
+    "generation": 11,
+    "creationTimestamp": "2026-12-08T13:40:10Z",
     "labels": {},
     "annotations": {}
   },
@@ -17,9 +17,6 @@
             "kind": "DataQuery",
             "group": "grafana",
             "version": "v0",
-            "labels": {
-              "grafana.app/export-label": "grafana-1"
-            },
             "spec": {
               "limit": 100,
               "matchAny": false,
@@ -31,10 +28,7 @@
           "hide": true,
           "iconColor": "rgba(0, 211, 255, 1)",
           "name": "Annotations & Alerts",
-          "builtIn": true,
-          "legacyOptions": {
-            "type": "dashboard"
-          }
+          "builtIn": true
         }
       },
       {
@@ -209,7 +203,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "timeseries",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "legend": {
@@ -403,7 +397,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "timeseries",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "legend": {
@@ -587,7 +581,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "stat",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "colorMode": "value",
@@ -731,7 +725,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "stat",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "colorMode": "value",
@@ -766,131 +760,6 @@
                   }
                 },
                 "overrides": []
-              }
-            }
-          }
-        }
-      },
-      "panel-33": {
-        "kind": "Panel",
-        "spec": {
-          "id": 33,
-          "title": "LMIS/PFIB",
-          "description": "",
-          "links": [],
-          "data": {
-            "kind": "QueryGroup",
-            "spec": {
-              "queries": [
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "grafana-postgresql-datasource",
-                      "version": "v0",
-                      "datasource": {
-                        "name": "${sourceSEM}"
-                      },
-                      "spec": {
-                        "editorMode": "code",
-                        "format": "table",
-                        "rawQuery": true,
-                        "rawSql": "-- An instrument logs one of the two counters: use the one with the latest point\nWITH counter_param AS (\n  SELECT param_id\n  FROM parameters\n  WHERE instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name IN ('SourceAgeParameter', 'OperatingTimeFIBParameter')\n),\n\nlast_value AS (\n  SELECT\n    p.param_id,\n    d.time,\n    d.value_num AS source_age\n  FROM\n    counter_param p\n    CROSS JOIN LATERAL (\n      SELECT time, value_num\n      FROM data\n      WHERE instrument_id = $instrument\n        AND param_id = p.param_id\n      ORDER BY time DESC\n      LIMIT 1\n    ) d\n  ORDER BY d.time DESC\n  LIMIT 1\n),\n\n-- the last source replacement (fibsem_source_replacements: the counter dropped to 0 or below half)\nlast_replacement AS (\n  SELECT MAX(replaced_at) AS time\n  FROM fibsem_source_replacements\n  WHERE instrument_id = $instrument\n    AND component = 'FIB'\n)\n\nSELECT\n  lv.source_age / 3600 AS \"Source age\",\n  lr.time AS \"Last replacement\"\nFROM last_value lv\nLEFT JOIN last_replacement lr ON true\n",
-                        "sql": {
-                          "columns": [
-                            {
-                              "parameters": [],
-                              "type": "function"
-                            }
-                          ],
-                          "groupBy": [
-                            {
-                              "property": {
-                                "type": "string"
-                              },
-                              "type": "groupBy"
-                            }
-                          ],
-                          "limit": 50
-                        }
-                      },
-                      "labels": {
-                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
-                        "grafana.app/export-datasource-name": "${sourceSEM}"
-                      }
-                    },
-                    "refId": "A",
-                    "hidden": false
-                  }
-                }
-              ],
-              "transformations": [],
-              "queryOptions": {}
-            }
-          },
-          "vizConfig": {
-            "kind": "VizConfig",
-            "group": "stat",
-            "version": "12.4.1",
-            "spec": {
-              "options": {
-                "colorMode": "value",
-                "graphMode": "none",
-                "justifyMode": "center",
-                "orientation": "auto",
-                "percentChangeColorMode": "standard",
-                "reduceOptions": {
-                  "calcs": [],
-                  "fields": "/.*/",
-                  "values": true
-                },
-                "showPercentChange": false,
-                "textMode": "value_and_name",
-                "wideLayout": false
-              },
-              "fieldConfig": {
-                "defaults": {
-                  "thresholds": {
-                    "mode": "absolute",
-                    "steps": [
-                      {
-                        "value": 0,
-                        "color": "green"
-                      }
-                    ]
-                  },
-                  "color": {
-                    "mode": "thresholds"
-                  },
-                  "noValue": "Unknown"
-                },
-                "overrides": [
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Source age"
-                    },
-                    "properties": [
-                      {
-                        "id": "unit",
-                        "value": "hours"
-                      }
-                    ]
-                  },
-                  {
-                    "matcher": {
-                      "id": "byName",
-                      "options": "Last replacement"
-                    },
-                    "properties": [
-                      {
-                        "id": "unit",
-                        "value": "dateTimeAsLocal"
-                      }
-                    ]
-                  }
-                ]
               }
             }
           }
@@ -957,7 +826,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "timeseries",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "legend": {
@@ -1045,7 +914,7 @@
         "kind": "Panel",
         "spec": {
           "id": 35,
-          "title": "LMIS heat cycles / PFIB ignition count",
+          "title": "LMIS heat cycles",
           "description": "",
           "links": [],
           "data": {
@@ -1066,7 +935,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- An instrument logs one of the two counters: the latest point of either\nSELECT d.value_num\nFROM\n  parameters p\n  CROSS JOIN LATERAL (\n    SELECT time, value_num\n    FROM data\n    WHERE instrument_id = $instrument\n      AND param_id = p.param_id\n    ORDER BY time DESC\n    LIMIT 1\n  ) d\nWHERE p.instrument_id = $instrument\n  AND p.component = 'FIB'\n  AND p.param_name IN ('TotalLifetimeHeatsParameter', 'TotalIgnitionCountParameter')\nORDER BY d.time DESC\nLIMIT 1\n",
+                        "rawSql": "-- An instrument logs one of the two counters: the latest point of either\nSELECT d.value_num\nFROM\n  parameters p\n  CROSS JOIN LATERAL (\n    SELECT time, value_num\n    FROM data\n    WHERE instrument_id = $instrument\n      AND param_id = p.param_id\n    ORDER BY time DESC\n    LIMIT 1\n  ) d\nWHERE p.instrument_id = $instrument\n  AND p.component = 'FIB'\n  AND p.param_name = 'TotalLifetimeHeatsParameter'\nORDER BY d.time DESC\nLIMIT 1\n",
                         "sql": {
                           "columns": [
                             {
@@ -1102,7 +971,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "stat",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "colorMode": "value",
@@ -1145,7 +1014,7 @@
         "kind": "Panel",
         "spec": {
           "id": 36,
-          "title": "PFIB ignition ratio (last week)",
+          "title": "Ignition ratio (last week)",
           "description": "",
           "links": [],
           "data": {
@@ -1202,7 +1071,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "stat",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "colorMode": "value",
@@ -1253,7 +1122,7 @@
         "kind": "Panel",
         "spec": {
           "id": 37,
-          "title": "PFIB jacket water flow",
+          "title": "Jacket water flow",
           "description": "",
           "links": [],
           "data": {
@@ -1310,7 +1179,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "stat",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "colorMode": "value",
@@ -1354,7 +1223,7 @@
         "kind": "Panel",
         "spec": {
           "id": 38,
-          "title": "PFIB gas usage",
+          "title": "Gas usage",
           "description": "",
           "links": [],
           "data": {
@@ -1426,7 +1295,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "piechart",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "displayLabels": [
@@ -1459,7 +1328,8 @@
                   "min": 0,
                   "max": 100,
                   "color": {
-                    "mode": "palette-classic"
+                    "mode": "palette-classic",
+                    "fixedColor": "#73BF69"
                   },
                   "custom": {
                     "hideFrom": {
@@ -1589,7 +1459,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "timeseries",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "legend": {
@@ -1783,7 +1653,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "timeseries",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "legend": {
@@ -1863,6 +1733,233 @@
           }
         }
       },
+      "panel-41": {
+        "kind": "Panel",
+        "spec": {
+          "id": 41,
+          "title": "Source",
+          "description": "",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "-- An instrument logs one of the two counters: use the one with the latest point\nWITH counter_param AS (\n  SELECT param_id\n  FROM parameters\n  WHERE instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name IN ('SourceAgeParameter', 'OperatingTimeFIBParameter')\n),\n\nlast_value AS (\n  SELECT\n    p.param_id,\n    d.time,\n    d.value_num AS source_age\n  FROM\n    counter_param p\n    CROSS JOIN LATERAL (\n      SELECT time, value_num\n      FROM data\n      WHERE instrument_id = $instrument\n        AND param_id = p.param_id\n      ORDER BY time DESC\n      LIMIT 1\n    ) d\n  ORDER BY d.time DESC\n  LIMIT 1\n),\n\n-- the last source replacement (fibsem_source_replacements: the counter dropped to 0 or below half)\nlast_replacement AS (\n  SELECT MAX(replaced_at) AS time\n  FROM fibsem_source_replacements\n  WHERE instrument_id = $instrument\n    AND component = 'FIB'\n)\n\nSELECT\n  lv.source_age / 3600 AS \"Operational lifetime\",\n  lr.time AS \"Last replacement\"\nFROM last_value lv\nLEFT JOIN last_replacement lr ON true\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "center",
+                "orientation": "vertical",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [],
+                  "fields": "/.*/",
+                  "values": true
+                },
+                "showPercentChange": false,
+                "textMode": "value_and_name",
+                "wideLayout": false
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "noValue": "Unknown"
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "Operational lifetime"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "hrs"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "Last replacement"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "time: DD-MM-YYYY"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "panel-42": {
+        "kind": "Panel",
+        "spec": {
+          "id": 42,
+          "title": "Ignition count",
+          "description": "",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "-- An instrument logs one of the two counters: the latest point of either\nSELECT d.value_num\nFROM\n  parameters p\n  CROSS JOIN LATERAL (\n    SELECT time, value_num\n    FROM data\n    WHERE instrument_id = $instrument\n      AND param_id = p.param_id\n    ORDER BY time DESC\n    LIMIT 1\n  ) d\nWHERE p.instrument_id = $instrument\n  AND p.component = 'FIB'\n  AND p.param_name = 'TotalIgnitionCountParameter'\nORDER BY d.time DESC\nLIMIT 1\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "colorMode": "value",
+                "graphMode": "area",
+                "justifyMode": "auto",
+                "orientation": "auto",
+                "percentChangeColorMode": "standard",
+                "reduceOptions": {
+                  "calcs": [],
+                  "fields": "",
+                  "values": true
+                },
+                "showPercentChange": false,
+                "textMode": "value",
+                "wideLayout": true
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "noValue": "Unknown"
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
       "panel-7": {
         "kind": "Panel",
         "spec": {
@@ -1924,7 +2021,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "barchart",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "barRadius": 0,
@@ -2052,7 +2149,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "stat",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "colorMode": "value",
@@ -2152,7 +2249,7 @@
           "vizConfig": {
             "kind": "VizConfig",
             "group": "timeseries",
-            "version": "12.4.1",
+            "version": "13.3.1",
             "spec": {
               "options": {
                 "legend": {
@@ -2351,7 +2448,7 @@
                       "spec": {
                         "x": 8,
                         "y": 0,
-                        "width": 13,
+                        "width": 16,
                         "height": 8,
                         "element": {
                           "kind": "ElementReference",
@@ -2362,35 +2459,22 @@
                     {
                       "kind": "GridLayoutItem",
                       "spec": {
-                        "x": 21,
-                        "y": 0,
-                        "width": 3,
-                        "height": 8,
-                        "element": {
-                          "kind": "ElementReference",
-                          "name": "panel-38"
-                        }
-                      }
-                    },
-                    {
-                      "kind": "GridLayoutItem",
-                      "spec": {
                         "x": 0,
                         "y": 4,
-                        "width": 5,
+                        "width": 4,
                         "height": 4,
                         "element": {
                           "kind": "ElementReference",
-                          "name": "panel-33"
+                          "name": "panel-41"
                         }
                       }
                     },
                     {
                       "kind": "GridLayoutItem",
                       "spec": {
-                        "x": 5,
+                        "x": 4,
                         "y": 4,
-                        "width": 3,
+                        "width": 4,
                         "height": 4,
                         "element": {
                           "kind": "ElementReference",
@@ -2416,37 +2500,77 @@
                       "spec": {
                         "x": 8,
                         "y": 8,
-                        "width": 13,
+                        "width": 16,
                         "height": 8,
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-40"
                         }
                       }
-                    },
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "kind": "RowsLayoutRow",
+            "spec": {
+              "title": "PFIB",
+              "collapse": false,
+              "layout": {
+                "kind": "GridLayout",
+                "spec": {
+                  "items": [
                     {
                       "kind": "GridLayoutItem",
                       "spec": {
-                        "x": 21,
-                        "y": 8,
+                        "x": 0,
+                        "y": 0,
                         "width": 3,
-                        "height": 4,
+                        "height": 6,
                         "element": {
                           "kind": "ElementReference",
-                          "name": "panel-37"
+                          "name": "panel-38"
                         }
                       }
                     },
                     {
                       "kind": "GridLayoutItem",
                       "spec": {
-                        "x": 21,
-                        "y": 12,
-                        "width": 3,
-                        "height": 4,
+                        "x": 3,
+                        "y": 0,
+                        "width": 4,
+                        "height": 3,
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-36"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 7,
+                        "y": 0,
+                        "width": 4,
+                        "height": 3,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-42"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 3,
+                        "y": 3,
+                        "width": 4,
+                        "height": 3,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-37"
                         }
                       }
                     }
