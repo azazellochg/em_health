@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0330-47fd-94a8-6855b3f44893",
-    "generation": 2,
-    "creationTimestamp": "2026-12-10T14:14:35Z",
+    "generation": 5,
+    "creationTimestamp": "2026-12-10T14:16:12Z",
     "labels": {},
     "annotations": {}
   },
@@ -240,8 +240,9 @@
         "kind": "Panel",
         "spec": {
           "id": 32,
-          "title": "",
+          "title": "Overview",
           "description": "",
+          "subtitle": "Apertures erosion threshold is 20%, LMIS threshold is 1000 hours, GIS threshold is 100 hours",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -288,6 +289,48 @@
                     "refId": "A",
                     "hidden": false
                   }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "-- BDA apertures per instrument: green = apertures without a degraded current, yellow = apertures with at least one\n-- target current degraded by 20 % or more. Same logic as the Apertures dashboard BDA panel: the median of the last\n-- 10 measurements of each aperture and target current since the last strip replacement (or the last week), measured\n-- values below 95 % or above 500 % of the target ignored. No target or measured current (e.g. Scios): N/A\nWITH\ninstr AS (\n  SELECT id, name\n  FROM instruments\n  WHERE is_active\n    AND id IN ($instrument)\n),\n\nstrips AS (\n  SELECT\n    p.instrument_id,\n    COUNT(*) AS apertures\n  FROM parameters p\n  JOIN instr i ON i.id = p.instrument_id\n  WHERE lower(p.subsystem) IN ('avabda', 'avafib')\n    AND p.component ILIKE '%strip%'\n  GROUP BY p.instrument_id\n),\n\n-- the measured current parameter name differs between instruments, the display name is the same. Aquilos also logs\n-- BeamCurrentFIBParameter 'Beam Current Measured for Patterning'\nparam_ids AS (\n  SELECT\n    p.instrument_id,\n    MAX(p.param_id) FILTER (\n      WHERE lower(p.param_name) IN ('beamcurrentfibparameter', 'beamcurrentmeasuredparameter')\n        AND lower(p.display_name) = 'beam current measured'\n    ) AS measured_param,\n    MAX(p.param_id) FILTER (WHERE lower(p.param_name) = 'beamcurrenttargetparameter') AS target_param,\n    MAX(p.param_id) FILTER (WHERE lower(p.param_name) = 'selectedbdaindexparameter') AS index_param\n  FROM parameters p\n  JOIN instr i ON i.id = p.instrument_id\n  WHERE lower(p.component) = 'fib'\n  GROUP BY p.instrument_id\n),\n\n-- since the last strip replacement (aperture_strip_replacements), or the last week\ntime_range AS (\n  SELECT\n    p.instrument_id,\n    COALESCE(\n      (\n        SELECT MAX(r.replaced_at)\n        FROM aperture_strip_replacements r\n        WHERE r.instrument_id = p.instrument_id\n          AND lower(r.subsystem) IN ('avabda', 'avafib')\n      ),\n      now() - INTERVAL '1 week'\n    ) AS time_from,\n    now() AS time_to\n  FROM param_ids p\n  WHERE p.target_param IS NOT NULL\n    AND p.measured_param IS NOT NULL\n),\n\npoints AS (\n  SELECT\n    tr.instrument_id,\n    v.kind,\n    d.time,\n    d.value_num\n  FROM\n    time_range tr\n    JOIN param_ids p ON p.instrument_id = tr.instrument_id\n    CROSS JOIN LATERAL (\n      VALUES ('target', p.target_param), ('index', p.index_param), ('measured', p.measured_param)\n    ) v(kind, param_id)\n    CROSS JOIN LATERAL (\n      SELECT\n        d.time,\n        d.value_num\n      FROM data d\n      WHERE d.param_id = v.param_id\n        AND d.instrument_id = tr.instrument_id\n        AND d.time >= tr.time_from\n        AND d.time < tr.time_to\n        -- the measured current is mostly 0 while the beam is off\n        AND (v.kind <> 'measured' OR d.value_num > 0)\n      OFFSET 0\n    ) d\n),\n\n-- a change of the target current (in pA) starts an interval. The BDA index is changed a few seconds later\ntargets AS (\n  SELECT\n    instrument_id,\n    time,\n    (value_num*1e12)::bigint AS target_pa,\n    LAG((value_num*1e12)::bigint) OVER (PARTITION BY instrument_id ORDER BY time) AS prev_pa\n  FROM points\n  WHERE kind = 'target'\n),\n\ntagged AS (\n  SELECT\n    *,\n    COUNT(*) FILTER (WHERE kind = 'change') OVER (PARTITION BY instrument_id ORDER BY time, kind <> 'change') AS interval_id\n  FROM (\n    SELECT instrument_id, 'change' AS kind, time, target_pa::DOUBLE PRECISION AS value_num\n    FROM targets\n    WHERE target_pa IS DISTINCT FROM prev_pa\n    UNION ALL\n    SELECT instrument_id, kind, time, value_num\n    FROM points\n    WHERE kind <> 'target'\n  ) u\n),\n\n-- for each interval the first BDA index and the median measured current\nresults AS (\n  SELECT\n    instrument_id,\n    MIN(time) AS start_time,\n    MAX(value_num) FILTER (WHERE kind = 'change') / 1e12 AS target_current,\n    MIN(value_num::int) FILTER (WHERE kind = 'index') AS bda_index,\n    approx_percentile(0.5, percentile_agg(value_num) FILTER (WHERE kind = 'measured')) AS measured_current\n  FROM tagged\n  WHERE interval_id > 0\n  GROUP BY instrument_id, interval_id\n),\n\n-- an interval without an index change keeps the index of the previous one\nresults_locf AS (\n  SELECT\n    *,\n    COUNT(bda_index) OVER (PARTITION BY instrument_id ORDER BY start_time) AS index_group\n  FROM results\n),\n\nresults_filtered AS (\n  SELECT\n    instrument_id,\n    start_time AS time,\n    FIRST_VALUE(bda_index) OVER (PARTITION BY instrument_id, index_group ORDER BY start_time) AS bda_index,\n    target_current,\n    measured_current,\n    (measured_current - target_current) / target_current * 100.0 AS degradation\n  FROM results_locf\n),\n\nranked AS (\n  SELECT\n    *,\n    ROW_NUMBER() OVER (PARTITION BY instrument_id, bda_index ORDER BY time DESC) AS rn\n  FROM results_filtered\n  WHERE measured_current > 0.95 * target_current\n    AND measured_current < 5 * target_current\n),\n\n-- apertures with at least one target current degraded by 20 % or more (the last 10 measurements)\ndegraded AS (\n  SELECT\n    instrument_id,\n    COUNT(DISTINCT bda_index) AS apertures\n  FROM (\n    SELECT\n      r.instrument_id,\n      r.bda_index\n    FROM ranked r\n    JOIN strips s ON s.instrument_id = r.instrument_id\n    -- index 0: no aperture selected\n    WHERE r.rn < 11\n      AND r.bda_index BETWEEN 1 AND s.apertures\n    GROUP BY r.instrument_id, r.bda_index, r.target_current\n    HAVING approx_percentile(0.5, percentile_agg(degradation)) >= 20\n  ) x\n  GROUP BY instrument_id\n)\n\nSELECT\n  i.name AS \"Instrument\",\n  CASE\n    WHEN s.apertures IS NULL OR tr.instrument_id IS NULL THEN NULL\n    WHEN COALESCE(d.apertures, 0) = 0 THEN '🟢 ' || s.apertures\n    ELSE '🟢 ' || (s.apertures - d.apertures) || '  🟡 ' || d.apertures\n  END AS \"BDA apertures\"\nFROM\n  instr i\n  LEFT JOIN strips s ON s.instrument_id = i.id\n  LEFT JOIN time_range tr ON tr.instrument_id = i.id\n  LEFT JOIN degraded d ON d.instrument_id = i.id\nORDER BY i.name",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "B",
+                    "hidden": false
+                  }
                 }
               ],
               "transformations": [
@@ -295,6 +338,10 @@
                   "kind": "Transformation",
                   "group": "groupingToMatrix",
                   "spec": {
+                    "filter": {
+                      "id": "byRefId",
+                      "options": "A"
+                    },
                     "options": {
                       "columnField": "Consumable",
                       "emptyValue": "null",
@@ -316,6 +363,16 @@
                       }
                     }
                   }
+                },
+                {
+                  "kind": "Transformation",
+                  "group": "joinByField",
+                  "spec": {
+                    "options": {
+                      "byField": "Instrument",
+                      "mode": "outer"
+                    }
+                  }
                 }
               ],
               "queryOptions": {}
@@ -332,7 +389,7 @@
                 "sortBy": [
                   {
                     "desc": false,
-                    "displayName": "GIS1"
+                    "displayName": "Instrument"
                   }
                 ],
                 "zebraStriping": false
@@ -489,7 +546,7 @@
                         "x": 0,
                         "y": 0,
                         "width": 24,
-                        "height": 5,
+                        "height": 6,
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-32"

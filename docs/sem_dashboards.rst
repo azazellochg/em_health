@@ -64,7 +64,8 @@ Service info
 Table of all instruments: name, serial number, model, product family, server IP and Data Services version
 
 Fleet consumables: one row per instrument with the latest PFIB source age, Ga LMIS operating time and valve open time
-of each GIS, in hours. N/A: the instrument has no such counter
+of each GIS, in hours, and the BDA apertures: green without and yellow with a beam current degraded by 20 % or more
+(as in the Apertures dashboard). N/A: the instrument has no such counter or no beam current data
 
 System
 ^^^^^^

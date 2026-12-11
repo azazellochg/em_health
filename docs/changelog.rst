@@ -42,10 +42,10 @@ Version 0.1a13
 * TEM/SEM dashboards in Fleet, System and Modules subfolders with a dropdown menu per subfolder. The hidden sourceTEM variable is removed, queries use the default tem datasource
 * TEM Service info: latest FEG operate time, ion getter pump lifetimes, Falcon accumulated dose, total loads and sample transfers, PC disk power-on time
 * new TEM panels: PC Health Reallocated Sector Count, Detectors dark current, Autoloader axis errors (count and last errors), Autoloader PPal base pressure (from tem_ppal_base_daily)
-* SEM Service info: Fleet consumables table with the PFIB source age, the LMIS operating time and the GIS valve open time per instrument
+* SEM Service info: Fleet consumables table with the PFIB source age, the LMIS operating time, the GIS valve open time and the BDA apertures with a degraded beam current per instrument
 * SEM Autoloader like the TEM one: PPal base pressure (from sem_ppal_base_daily) instead of the raw PPal, axis errors (count and last errors), faster CRT and docker temperature recovery
 * SEM Column: chamber base pressure (daily median, from sem_chamber_base_daily) replaces the rolling HVG median
-* SEM: Fleet overview temperature state pie chart per instrument. Apertures BDA panel reads its last replacement from the new mview. GIS daily usage is averaged over all days of the time range
+* SEM: Fleet overview temperature state pie chart per instrument. Apertures BDA panel and Aperture strips table read the last replacement from the new mview (the table showed the last 0 of an unused aperture), the BDA panel is faster. GIS daily usage is averaged over all days of the time range
 
 
 Version 0.1a12
