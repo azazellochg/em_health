@@ -68,7 +68,13 @@ $$
         END IF;
       END LOOP;
 
-      -- 8. Update schema version
+      -- 8. Drop the beam state caggs: before 0.1a13 they use toolkit_experimental.compact_state_agg, which blocks
+      -- the toolkit extension update. stats create recreates them with state_agg
+      DROP MATERIALIZED VIEW IF EXISTS events.sem_beam_daily;
+      DROP MATERIALIZED VIEW IF EXISTS events.fib_beam_daily;
+      DROP MATERIALIZED VIEW IF EXISTS events.flm_beam_daily;
+
+      -- 9. Update schema version
       UPDATE public.schema_info SET version = 15, updated = NOW();
     END IF;
   END
