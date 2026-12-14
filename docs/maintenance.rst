@@ -97,13 +97,7 @@ Due to Timescale extension, updating the database might get complicated, we reco
     * restore PostgreSQL and Grafana db from the backup
     * upgrade Timescale and other extensions
     * re-run `emhealth dev create-stats` for pganalyze
-
-3. Update historical stats:
-
-.. code-block:: bash
-
-    emhealth db -d tem create-stats
-    emhealth db -d sem create-stats
+    * create the statistics views that are new, changed or were dropped by a migration (`emhealth stats create all`)
 
 Updating PostgreSQL from v17 to v18
 -----------------------------------
