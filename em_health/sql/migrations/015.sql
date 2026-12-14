@@ -46,13 +46,27 @@ $$
       -- (sem_beamtime_daily is dropped and its refresh job deleted in step 5)
       DROP MATERIALIZED VIEW IF EXISTS events.sem_chamber_state_daily CASCADE;
 
-      -- 7. Drop the old *_counters_daily caggs: they are views of the *_counter_values_daily caggs now
-      DROP MATERIALIZED VIEW IF EXISTS events.load_counters_daily;
-      DROP MATERIALIZED VIEW IF EXISTS events.data_counters_daily;
-      DROP MATERIALIZED VIEW IF EXISTS events.image_counters_daily;
-      DROP MATERIALIZED VIEW IF EXISTS events.gis_counters_daily;
-      DROP MATERIALIZED VIEW IF EXISTS events.fib_baa_counters_daily;
-      DROP MATERIALIZED VIEW IF EXISTS events.fib_bda_counters_daily;
+      -- 7. Drop the old *_counters_daily objects: caggs before 0.1a12, plain views created by the
+      -- *_counter_values_daily cagg files since then. They are views of their own files now (stats create)
+      FOR r IN
+        SELECT
+          c.relname,
+          ca.view_name IS NOT NULL OR c.relkind = 'm' AS is_materialized
+        FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          LEFT JOIN timescaledb_information.continuous_aggregates ca
+            ON ca.view_schema = n.nspname
+            AND ca.view_name = c.relname
+        WHERE n.nspname = 'events'
+          AND c.relname IN ('load_counters_daily', 'data_counters_daily', 'image_counters_daily',
+                            'gis_counters_daily', 'fib_baa_counters_daily', 'fib_bda_counters_daily')
+      LOOP
+        IF r.is_materialized THEN
+          EXECUTE format('DROP MATERIALIZED VIEW events.%I', r.relname);
+        ELSE
+          EXECUTE format('DROP VIEW events.%I', r.relname);
+        END IF;
+      END LOOP;
 
       -- 8. Update schema version
       UPDATE public.schema_info SET version = 15, updated = NOW();
