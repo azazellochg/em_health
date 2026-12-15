@@ -7,6 +7,7 @@ Version 0.1a14
 **TEM views**
 
 * tem_ready_states: not ready rules per state instead of ignoring all failures shorter than 3 min. HT and other FEG states fail at once, vacuum failures under 10 s and FEG flashing or ramping under 3 min are ignored, as are all states for 5 min after a server start and the vacuum for 2 min after a cryo cycle. Not ready periods under 30 s count as ready. The failing states list every failing value of the period: short restarts no longer have an empty list
+* tomo_counters: tilt series counted stage positions (TiltSeriesNumberOfPositions), so beam-shift sessions with many targets per position showed far too few and single-tilt positions counted as tilt series. Tilt series are now the targets of each position (its most images at one tilt angle), positions with images at a single tilt angle count 0
 
 **Dashboards**
 

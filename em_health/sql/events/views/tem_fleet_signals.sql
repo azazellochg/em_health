@@ -19,7 +19,7 @@
        80 warning, 95 or more critical
      - temp_column_dewar: Tcldwr (K), see the temperature limits below
      - ln2_column: Lcldwr (%). 15 or more ok, under 15 warning, under 10 critical, negative (no reading) unknown
-     - igpco: IGPcoPressure (Pa), mean of the hourly medians (tem_pressure_hourly) over the 24 h before the last
+     - igpco: IGPcoPressure (Pa), mean of the hourly medians (tem_qpressure_hourly) over the 24 h before the last
        heartbeat, against the HM warning and critical limits of the parameter
      - igpcl: IGPclPressure (Pa), the same mean. 8e-5 caution, 1e-4 warning
      - sal_gate, ln2_gate (Tundra SemiAutomatedLoader): CompartmentStateMicroscope (Room, Cryo ok, Busy caution,
