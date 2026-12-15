@@ -27,7 +27,9 @@ logs most parameters only when they change, so the values are the last known one
   or Tomo session. Ready means server on, FEG Operate (or IGPf on for a cold FEG), HT On and All Vacuum
 - Uptime: ready time (including acquiring and cryo cycles) as % of the time with data, one gauge per instrument,
   and a pie chart per instrument with the time in each state
-- Downtime: the not ready periods of at least 5 min with the states that failed
+- Downtime: the not ready periods of at least 30 s with the states that failed. Ignored: vacuum failures under
+  10 s, FEG flashing or ramping under 3 min, all states for 5 min after a server start and the vacuum for 2 min
+  after a cryo cycle
 - Autoloader counters: cartridge and cassette loads per day and in total in the time range
 
 .. image:: /_static/tem/dash-overview.png

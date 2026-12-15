@@ -750,7 +750,7 @@
         "spec": {
           "id": 7,
           "title": "Availability",
-          "description": "- Acquiring: an EPU or Tomo session\n- Ready: server on, FEG Operate (or IGPf on for a cold FEG), HT On and All Vacuum\n- Cryo cycle: column cryo cycle. Failures shorter than 3 min are ignored\n- Off: controlled server shutdown; no data: missing heartbeat or not imported yet. \n\nRefreshed every 30 min.",
+          "description": "- Acquiring: an EPU or Tomo session\n- Ready: server on, FEG Operate (or IGPf on for a cold FEG), HT On and All Vacuum\n- Cryo cycle: column cryo cycle\n- Not ready: server on but a state fails. Ignored: vacuum failures under 10 s, FEG flashing or ramping under 3 min, 5 min after a server start, vacuum 2 min after a cryo cycle, not ready periods under 30 s\n- Off: controlled server shutdown; no data: missing heartbeat or not imported yet. \n\nRefreshed every 30 min.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -990,7 +990,7 @@
         "spec": {
           "id": 9,
           "title": "Downtime",
-          "description": "Not ready periods (server is on but a condition fails) of at least 3 min. State categories: Vacuum, Source, HT, Server",
+          "description": "Not ready periods (server is on but a condition fails) of at least 30 s. State categories: Vacuum, Source, HT, Server",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1007,7 +1007,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- not ready periods of at least 3 min\nSELECT\n  i.name AS \"Instrument\",\n  r.start_time AS \"Start\",\n  r.end_time AS \"End\",\n  EXTRACT(EPOCH FROM r.end_time - r.start_time) AS \"Duration\",\n  r.reason AS \"Failing states\"\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n  AND r.state = 'not ready'\n  AND r.start_time < $__timeTo()\n  AND r.end_time > $__timeFrom()\nORDER BY r.start_time DESC\n",
+                        "rawSql": "-- not ready periods of at least 30 s\nSELECT\n  i.name AS \"Instrument\",\n  r.start_time AS \"Start\",\n  r.end_time AS \"End\",\n  EXTRACT(EPOCH FROM r.end_time - r.start_time) AS \"Duration\",\n  r.reason AS \"Failing states\"\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n  AND r.state = 'not ready'\n  AND r.start_time < $__timeTo()\n  AND r.end_time > $__timeFrom()\nORDER BY r.start_time DESC\n",
                         "sql": {
                           "columns": [
                             {

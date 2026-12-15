@@ -1,19 +1,21 @@
 /* Create a materialized view of TEM ready periods for the fleet overview. An instrument is ready when its
    server is on (outside em_off), FegState is Operate (or IGPf on for a cold FEG), HTTankState is On and
-   VacuumState is All Vacuum (opened or closed). The states are logged when they change (and on most instruments hourly): a value holds
-   until the next point. state is:
+   VacuumState is All Vacuum (opened or closed). The states are logged when they change (and on most instruments
+   hourly): a value holds until the next point. state is:
    - acquiring: an EPU or Tomo session while the server is on, whatever the states: the instrument is working
      (Krios 4 logs VacuumState Busy for hours after a buffer pump-out while it acquires). Sessions are
      refreshed every 12 h, so the last hours can show another state instead
    - ready
    - cryo cycle: not ready during a column cryo cycle (tem_cryocycles Column, Microscope on the Tundra
      SemiAutomatedLoader): planned, not a fault
-   - not ready: the server is on but a condition fails. A failure shorter than 3 min is ignored:
-     VacuumState passes through Busy for a few seconds around valve operations, hundreds of times a month,
-     and a cold FEG flash cycle (Stopping Emission, Flashing, Ramping) takes up to about 2.5 min.
-     reason lists the failing states that lasted at least 3 min, e.g. 'FEG: Off' (not the short states
-     around it). It is empty before the first point of a state
-     parameter and for a short restart (a few minutes, each state under 3 min)
+   - not ready: the server is on but a state fails. Ignored:
+     - VacuumState failures under 10 s (Busy around valve operations, hundreds of times a month)
+     - FegState Stopping Emission, Flashing and Ramping under 3 min: the cold FEG flash cycle (up to about
+       2.5 min) and the emission ramping of other FEGs (Operate, Ramping, Operate, under a minute)
+     - all states for 5 min after a server start (end of an em_off period): HT goes Off, Ready, On
+     - VacuumState for 2 min after a column cryo cycle: it is Busy for about 1-2 min after the cycle ends
+     Not ready periods under 30 s count as ready. reason lists the failing states in the period, e.g.
+     'Source: Off, HT: Off'
    - off, no data: the em_off periods (off and down)
    The periods run from the first to the last server heartbeat of each instrument. An em_off period still
    going on at the refresh ends at the refresh time.
@@ -68,7 +70,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
           ORDER BY time DESC LIMIT 1
         ) l
       WHERE
-        sp.signal = 'server'
+        sp.signal = 'Server'
     ),
 
     -- each state value holds until the next point, the last one until the last heartbeat
@@ -85,7 +87,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
           WHEN 'Vacuum' THEN e.member_name IN ('All Vacuum [Closed]', 'AllVacuumColumnValvesClosed',
                                                'AllVacuum_LinersClosed', 'All Vacuum [Opened]',
                                                'AllVacuumColumnValvesOpened', 'AllVacuum_LinersOpened')
-          WHEN 'FEG' THEN e.member_name = 'Operate' OR (sp.cold_feg AND e.member_name = 'IGPf on')
+          WHEN 'Source' THEN e.member_name = 'Operate' OR (sp.cold_feg AND e.member_name = 'IGPf on')
           WHEN 'HT' THEN e.member_name = 'On'
         END IS TRUE AS ok
       FROM
@@ -106,70 +108,102 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
           ON e.enum_id = sp.enum_id
           AND e.value = d.value_num
       WHERE
-        sp.signal <> 'server'
+        sp.signal <> 'Server'
     ),
 
-    ok_ranges AS (
-      SELECT
-        instrument_id,
-        COALESCE(range_agg(r) FILTER (WHERE signal = 'Vacuum' AND ok), '{}') AS vacuum_ok,
-        COALESCE(range_agg(r) FILTER (WHERE signal = 'FEG' AND ok), '{}') AS feg_ok,
-        COALESCE(range_agg(r) FILTER (WHERE signal = 'HT' AND ok), '{}') AS ht_ok
-      FROM
-        points
-      GROUP BY
-        instrument_id
-    ),
-
-    -- failures of each state (any failing value) lasting at least 3 min
-    long_failures AS (
+    -- ignored: all states 5 min after a server start (end of an em_off period), VacuumState 2 min after a
+    -- column cryo cycle
+    ignored AS (
       SELECT
         instrument_id,
         signal,
-        range_agg(f) AS ranges
+        range_agg(r) AS ranges
       FROM (
-        SELECT instrument_id, signal, unnest(range_agg(r)) AS f
-        FROM points
-        WHERE NOT ok
-        GROUP BY instrument_id, signal
+        SELECT o.instrument_id, s.signal, tstzrange(o.end_time, o.end_time + '5 minutes'::INTERVAL) AS r
+        FROM events.em_off o
+          CROSS JOIN (VALUES ('Vacuum'), ('Source'), ('HT')) s(signal)
+        UNION ALL
+        SELECT instrument_id, 'Vacuum', tstzrange(end_time, end_time + '2 minutes'::INTERVAL)
+        FROM events.tem_cryocycles
+        WHERE param_name IN ('Column', 'Microscope')
       ) x
-      WHERE
-        upper(f) - lower(f) >= '3 minutes'::INTERVAL
       GROUP BY
         instrument_id,
         signal
     ),
 
-    -- failing states lasting at least 3 min inside the long failures, for the reason of the not ready
-    -- periods. MATERIALIZED: the LATERAL below would recompute it for each period
-    failing AS MATERIALIZED (
+    -- failures of each state (any failing value)
+    stretches AS (
       SELECT
         instrument_id,
-        reason,
-        range_agg(stretch) AS ranges
-      FROM (
-        SELECT
-          p.instrument_id,
-          p.signal || ': ' || COALESCE(p.label, 'unknown') AS reason,
-          unnest(range_agg(p.r)) AS stretch
-        FROM
-          points p
-          JOIN long_failures l
-            ON l.instrument_id = p.instrument_id
-            AND l.signal = p.signal
-            AND l.ranges @> p.r
-        WHERE
-          NOT p.ok
-        GROUP BY
-          p.instrument_id,
-          p.signal,
-          p.label
-      ) x
+        signal,
+        unnest(range_agg(r)) AS f
+      FROM
+        points
       WHERE
-        upper(stretch) - lower(stretch) >= '3 minutes'::INTERVAL
+        NOT ok
       GROUP BY
         instrument_id,
-        reason
+        signal
+    ),
+
+    -- cold FEG flash cycle and emission ramping
+    flash AS (
+      SELECT
+        instrument_id,
+        range_agg(r) AS ranges
+      FROM
+        points
+      WHERE
+        signal = 'Source'
+        AND label IN ('Stopping Emission', 'Flashing', 'Ramping')
+      GROUP BY
+        instrument_id
+    ),
+
+    -- counted failures: without Vacuum failures under 10 s, Source flash/ramping under 3 min and the ignored ranges
+    failures AS (
+      SELECT
+        s.instrument_id,
+        s.signal,
+        range_agg(s.f) - COALESCE(i.ranges, '{}') AS ranges
+      FROM
+        stretches s
+        LEFT JOIN ignored i
+          ON i.instrument_id = s.instrument_id
+          AND i.signal = s.signal
+        LEFT JOIN flash fl
+          ON fl.instrument_id = s.instrument_id
+      WHERE
+        NOT (s.signal = 'Vacuum' AND upper(s.f) - lower(s.f) < '10 seconds'::INTERVAL)
+        AND NOT (s.signal = 'Source' AND upper(s.f) - lower(s.f) < '3 minutes'::INTERVAL
+                 AND COALESCE(fl.ranges @> s.f, FALSE))
+      GROUP BY
+        s.instrument_id,
+        s.signal,
+        i.ranges
+    ),
+
+    -- failing values inside the counted failures, for the reason of the not ready periods. MATERIALIZED: the
+    -- LATERAL below would recompute it for each period
+    failing AS MATERIALIZED (
+      SELECT
+        p.instrument_id,
+        p.signal || ': ' || COALESCE(p.label, 'unknown') AS reason,
+        range_agg(p.r) * f.ranges AS ranges
+      FROM
+        points p
+        JOIN failures f
+          ON f.instrument_id = p.instrument_id
+          AND f.signal = p.signal
+          AND f.ranges && p.r
+      WHERE
+        NOT p.ok
+      GROUP BY
+        p.instrument_id,
+        p.signal,
+        p.label,
+        f.ranges
     ),
 
     off_ranges AS (
@@ -210,24 +244,27 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
     all_ok AS (
       SELECT
         s.instrument_id,
-        tstzmultirange(s.span) - COALESCE(f.ranges, '{}') AS server_on,
-        (tstzmultirange(s.span) * COALESCE(o.vacuum_ok, '{}') * COALESCE(o.feg_ok, '{}') * COALESCE(o.ht_ok, '{}'))
-          - COALESCE(f.ranges, '{}') AS ok,
+        tstzmultirange(s.span) - COALESCE(o.ranges, '{}') AS server_on,
+        tstzmultirange(s.span) - COALESCE(fr.ranges, '{}') - COALESCE(o.ranges, '{}') AS ok,
         COALESCE(ss.ranges, '{}') AS sessions,
         COALESCE(c.ranges, '{}') AS cryo
       FROM
         spans s
-        LEFT JOIN ok_ranges o
+        LEFT JOIN off_ranges o
           ON o.instrument_id = s.instrument_id
-        LEFT JOIN off_ranges f
-          ON f.instrument_id = s.instrument_id
+        LEFT JOIN (
+          SELECT instrument_id, range_agg(ranges) AS ranges
+          FROM failures
+          GROUP BY instrument_id
+        ) fr
+          ON fr.instrument_id = s.instrument_id
         LEFT JOIN session_ranges ss
           ON ss.instrument_id = s.instrument_id
         LEFT JOIN cryo_ranges c
           ON c.instrument_id = s.instrument_id
     ),
 
-    -- failures shorter than 3 min (outside sessions and cryo cycles) count as ready
+    -- not ready periods under 30 s (outside sessions and cryo cycles) count as ready
     ready AS (
       SELECT
         a.instrument_id,
@@ -240,7 +277,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
         LEFT JOIN LATERAL (
           SELECT range_agg(r) AS ranges
           FROM unnest(a.server_on - a.ok - a.sessions - a.cryo) r
-          WHERE upper(r) - lower(r) < '3 minutes'::INTERVAL
+          WHERE upper(r) - lower(r) < '30 seconds'::INTERVAL
         ) short ON TRUE
     ),
 
