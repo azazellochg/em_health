@@ -386,21 +386,21 @@ CREATE VIEW events.tem_fleet_signals AS
            CASE WHEN now() - s.time < '2 days'::INTERVAL
                 THEN FLOOR(EXTRACT(EPOCH FROM now() - s.time) / 3600) || ' h ago'
                 ELSE FLOOR(EXTRACT(EPOCH FROM now() - s.time) / 86400) || ' days ago' END
-         WHEN s.signal = 'lens_temp' THEN regexp_replace(s.param_name, '(_Chan[0-9]+)?_CoilTemperature$', '')
+         WHEN s.signal = 'lens_temp' THEN regexp_replace(s.param_name, '(_Chan[0-9]+)?_CoilTemperature$', ' hot')
          WHEN s.signal = 'falcon' THEN 'Falcon down'
          WHEN s.signal = 'ceta' THEN 'Ceta down'
          WHEN s.signal = 'ef_ccd' THEN 'EF-CCD down'
-         WHEN s.signal = 'ln2_column' THEN 'Column LN2'
-         WHEN s.signal = 'ln2_autoloader' THEN 'Autoloader LN2'
-         WHEN s.signal = 'temp_column_dewar' THEN 'Column dewar temp'
-         WHEN s.signal = 'temp_autoloader_dewar' THEN 'Autoloader dewar temp'
-         WHEN s.signal = 'temp_docker' THEN 'Docker temp'
-         WHEN s.signal = 'temp_holder' THEN 'Holder temp'
-         WHEN s.signal = 'temp_cartridge_gripper' THEN 'Cartridge gripper temp'
-         WHEN s.signal = 'temp_cassette_gripper' THEN 'Cassette gripper temp'
-         WHEN s.signal = 'igpco' THEN 'IGPco'
-         WHEN s.signal = 'igpcl' THEN 'IGPcl'
-         WHEN s.signal = 'ppal' THEN 'PPal'
+         WHEN s.signal = 'ln2_column' THEN 'Column LN2 low'
+         WHEN s.signal = 'ln2_autoloader' THEN 'AL LN2 low'
+         WHEN s.signal = 'temp_column_dewar' THEN 'Col. dewar high T'
+         WHEN s.signal = 'temp_autoloader_dewar' THEN 'AL dewar high T'
+         WHEN s.signal = 'temp_docker' THEN 'Docker high T'
+         WHEN s.signal = 'temp_holder' THEN 'Holder high T'
+         WHEN s.signal = 'temp_cartridge_gripper' THEN 'CRT arm high T'
+         WHEN s.signal = 'temp_cassette_gripper' THEN 'CST arm high T'
+         WHEN s.signal = 'igpco' THEN 'IGPco high P'
+         WHEN s.signal = 'igpcl' THEN 'IGPcl high P'
+         WHEN s.signal = 'ppal' THEN 'PPal high P'
          WHEN s.signal = 'sal_cls' THEN 'CLS ' || COALESCE(s.label, 'unknown')
          WHEN s.signal = 'sal_gate' THEN 'Gate ' || COALESCE(s.label, 'unknown')
          WHEN s.signal = 'ln2_cls' THEN 'CLS LN2 ' || COALESCE(s.label, 'unknown')

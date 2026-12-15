@@ -27,9 +27,9 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ready_states AS
         enum_id,
         CASE lower(param_name)
           WHEN 'vacuumstate' THEN 'Vacuum'
-          WHEN 'fegstate' THEN 'FEG'
+          WHEN 'fegstate' THEN 'Source'
           WHEN 'httankstate' THEN 'HT'
-          ELSE 'server'
+          ELSE 'Server'
         END AS signal,
         -- a cold FEG (FegState has a Flashing member) stops emission 12 h after its last flash and waits in
         -- IGPf on until it is flashed again: not a fault, it counts as Operate

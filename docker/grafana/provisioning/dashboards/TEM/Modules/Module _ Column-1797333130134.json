@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0345-47fd-94a8-684533567800",
-    "generation": 2,
-    "creationTimestamp": "2026-12-01T16:13:25Z",
+    "generation": 6,
+    "creationTimestamp": "2026-12-14T12:59:14Z",
     "labels": {},
     "annotations": {}
   },
@@ -579,7 +579,7 @@
                   "group": "renameByRegex",
                   "spec": {
                     "options": {
-                      "regex": "median_1h (.*)",
+                      "regex": "median_1h (.*)_CoilTemperature",
                       "renamePattern": "$1"
                     }
                   }
@@ -1130,7 +1130,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  p.param_name AS \"Board\",\n  COUNT(*) AS \"Errors\",\n  MAX(d.time) AS \"Last error\"\nFROM\n  parameters p\n  CROSS JOIN LATERAL (\n    SELECT\n      d.*\n    FROM\n      data d\n    WHERE\n      d.param_id = p.param_id\n      AND d.instrument_id = $instrument\n      AND $__timeFilter(d.time)\n    OFFSET 0\n  ) d\nJOIN enum_values e ON e.enum_id = p.enum_id\nWHERE\n  p.instrument_id = $instrument\n  AND p.subsystem = 'HalTemOpticsBrick'\n  AND p.component = 'Firmware states'\n  AND e.member_name IN ('Error', 'Unknown', 'Off')\n  AND d.value_num = e.value\nGROUP BY p.param_name\nORDER BY MAX(d.time) DESC;\n",
+                        "rawSql": "SELECT\n  replace(p.param_name, 'FirmwareState', '') AS \"Board\",\n  COUNT(*) AS \"Errors\",\n  MAX(d.time) AS \"Last error\"\nFROM\n  parameters p\n  CROSS JOIN LATERAL (\n    SELECT\n      d.*\n    FROM\n      data d\n    WHERE\n      d.param_id = p.param_id\n      AND d.instrument_id = $instrument\n      AND $__timeFilter(d.time)\n    OFFSET 0\n  ) d\nJOIN enum_values e ON e.enum_id = p.enum_id\nWHERE\n  p.instrument_id = $instrument\n  AND p.subsystem = 'HalTemOpticsBrick'\n  AND p.component = 'Firmware states'\n  AND e.member_name IN ('Error', 'Unknown', 'Off')\n  AND d.value_num = e.value\nGROUP BY p.param_name\nORDER BY MAX(d.time) DESC;\n",
                         "sql": {
                           "columns": [
                             {
@@ -1260,7 +1260,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  p.param_name AS \"Board\",\n  COUNT(*) AS \"Offline events\",\n  MAX(d.time) AS \"Last event\"\nFROM\n  parameters p\n  CROSS JOIN LATERAL (\n    SELECT\n      d.*\n    FROM\n      data d\n    WHERE\n      d.param_id = p.param_id\n      AND d.instrument_id = $instrument\n      AND $__timeFilter(d.time)\n    OFFSET 0\n  ) d\nJOIN enum_values e\n  ON e.enum_id = p.enum_id\nWHERE\n  p.instrument_id = $instrument\n  AND p.subsystem IN ('HalTemOpticsBrick', 'HalOpticsBrick')\n  AND (\n    p.component = 'Operational states'\n    OR (p.component = 'Optics' AND p.param_name = 'Optics_OperationalState')\n    )\n  AND e.member_name = 'Up'\n  AND d.value_num != e.value\nGROUP BY p.param_name\nORDER BY MAX(d.time) DESC;\n",
+                        "rawSql": "SELECT\n  replace(p.param_name, 'OperationalState', '') AS \"Board\",\n  COUNT(*) AS \"Offline events\",\n  MAX(d.time) AS \"Last event\"\nFROM\n  parameters p\n  CROSS JOIN LATERAL (\n    SELECT\n      d.*\n    FROM\n      data d\n    WHERE\n      d.param_id = p.param_id\n      AND d.instrument_id = $instrument\n      AND $__timeFilter(d.time)\n    OFFSET 0\n  ) d\nJOIN enum_values e\n  ON e.enum_id = p.enum_id\nWHERE\n  p.instrument_id = $instrument\n  AND p.subsystem IN ('HalTemOpticsBrick', 'HalOpticsBrick')\n  AND (\n    p.component = 'Operational states'\n    OR (p.component = 'Optics' AND p.param_name = 'Optics_OperationalState')\n    )\n  AND e.member_name = 'Up'\n  AND d.value_num != e.value\nGROUP BY p.param_name\nORDER BY MAX(d.time) DESC;\n",
                         "sql": {
                           "columns": [
                             {
@@ -1748,7 +1748,7 @@
                   "group": "renameByRegex",
                   "spec": {
                     "options": {
-                      "regex": "median_24h (.*)",
+                      "regex": "median_24h (.*)_CoilTemperature",
                       "renamePattern": "$1"
                     }
                   }
@@ -1897,7 +1897,7 @@
                   "group": "renameByRegex",
                   "spec": {
                     "options": {
-                      "regex": "stability_12h (.*)",
+                      "regex": "stability_12h (.*)_CoilTemperature",
                       "renamePattern": "$1"
                     }
                   }
