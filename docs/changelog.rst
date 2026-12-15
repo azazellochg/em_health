@@ -8,6 +8,10 @@ Version 0.1a14
 
 * tem_ready_states: not ready rules per state instead of ignoring all failures shorter than 3 min. HT and other FEG states fail at once, vacuum failures under 10 s and FEG flashing or ramping under 3 min are ignored, as are all states for 5 min after a server start and the vacuum for 2 min after a cryo cycle. Not ready periods under 30 s count as ready. The failing states list every failing value of the period: short restarts no longer have an empty list
 
+**Dashboards**
+
+* TEM Source Flash counters: X-FEGs showed 1 flash over the whole time range (their filament test line is a constant setting, never below 1). The panel now only counts flashes on cold FEGs
+
 Version 0.1a13
 ^^^^^^^^^^^^^^
 
