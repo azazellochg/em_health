@@ -25,6 +25,9 @@ Version 0.1a14
 * SEM Service info Source changes: new Heats column (heats_at_replacement). SEM Source LMIS heat cycles: instruments without the heat counter show the Heat steps of the FIB Internal State since the last source replacement
 * SEM Productivity: new Quickloader loads per day panel. The Specimen throughput row is no longer Arctis only
 * SEM Service info Total loads: new Quickloader column, the loads detected since the start of the data (Aquilos)
+* SEM Source: new Ion column stability (50-300h) panel: loss of emission events (LossOfEmissionTotal increments) over the LMIS operating time of the current LMIS, threshold at 5 (Aquilos)
+* SEM Column: new Avg warm-up time (-170 to 0 °C) panel, the cryo stage warm-up time averaged over the last 10 warm-ups (Aquilos)
+* SEM Column: new Avg cool-down time (+15 to -180 °C) panel, the cryo stage/shield cool-down time averaged over the last 10 cool-downs (Aquilos)
 
 Version 0.1a13
 ^^^^^^^^^^^^^^

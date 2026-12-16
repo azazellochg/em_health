@@ -2011,6 +2011,155 @@
           }
         }
       },
+      "panel-43": {
+        "kind": "Panel",
+        "spec": {
+          "id": 43,
+          "title": "Ion column stability (50-300h)",
+          "description": "Loss of emission events (LOE) over the LMIS operating time of the current LMIS, counted from 50 h (the stabilization period before is not used) to 300 h. More than 5 LOE in 50-300 h (MTBLOE under 50 h) means an unstable ion column. Instruments that log the loss of emission counter only",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "-- Ion column stability: loss of emission events (LOE: increments of LossOfEmissionTotal, each counts 1) over the\n-- LMIS operating time (LOT) of the current LMIS (since the last replacement in fibsem_source_replacements), counted\n-- from 50 h of LOT (the stabilization period before is not used) up to 300 h. More than 5 LOE in 50-300 h: unstable\n-- column (50 h MTBLOE). The LOT of an event is interpolated between the LOT points around it\nWITH loe_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'LossOfEmissionTotal'\n),\n\nlot_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name IN ('OperatingTimeFIBParameter', 'SourceAgeParameter')\n  LIMIT 1\n),\n\nall_cycles AS (\n  SELECT\n    replaced_at AS start_time,\n    LEAD(replaced_at, 1, 'infinity') OVER (ORDER BY replaced_at) AS end_time,\n    ROW_NUMBER() OVER (ORDER BY replaced_at DESC) AS n\n  FROM\n    fibsem_source_replacements\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND EXISTS (SELECT 1 FROM loe_param)\n),\n\ncycles AS (\n  SELECT\n    *\n  FROM\n    all_cycles\n  WHERE\n    n = 1\n),\n\n-- LOT in hours, the zeros (a known counter glitch) removed\nlot AS (\n  SELECT\n    time,\n    value_num / 3600.0 AS lot_h\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM lot_param)\n    AND value_num > 0\n    AND time >= (SELECT MIN(start_time) FROM cycles)\n),\n\nloe AS (\n  SELECT\n    time\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LAG(value_num) OVER (ORDER BY time) AS prev_value\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM loe_param)\n  ) x\n  WHERE\n    value_num > prev_value\n),\n\ncycle_lot AS (\n  SELECT\n    c.n,\n    c.start_time,\n    c.end_time,\n    (SELECT MAX(l.lot_h) FROM lot l WHERE l.time >= c.start_time AND l.time < c.end_time) AS max_lot_h\n  FROM\n    cycles c\n),\n\nevents AS (\n  SELECT\n    c.n,\n    COALESCE(\n      a.lot_h + (b.lot_h - a.lot_h) * EXTRACT(EPOCH FROM e.time - a.time) / EXTRACT(EPOCH FROM b.time - a.time),\n      a.lot_h,\n      0\n    ) AS lot_h\n  FROM\n    cycles c\n    JOIN loe e ON e.time >= c.start_time\n      AND e.time < c.end_time\n    LEFT JOIN LATERAL (\n      SELECT\n        l.time,\n        l.lot_h\n      FROM\n        lot l\n      WHERE\n        l.time <= e.time\n        AND l.time >= c.start_time\n      ORDER BY\n        l.time DESC\n      LIMIT 1\n    ) a ON TRUE\n    LEFT JOIN LATERAL (\n      SELECT\n        l.time,\n        l.lot_h\n      FROM\n        lot l\n      WHERE\n        l.time > e.time\n        AND l.time < c.end_time\n      ORDER BY\n        l.time\n      LIMIT 1\n    ) b ON TRUE\n),\n\nwindow_events AS (\n  SELECT\n    n,\n    lot_h,\n    ROW_NUMBER() OVER (PARTITION BY n ORDER BY lot_h) AS loe\n  FROM\n    events\n  WHERE\n    lot_h > 50\n    AND lot_h <= 300\n),\n\n-- from 0 LOE at 50 h to the count at 300 h (or the current LOT)\npoints AS (\n  SELECT\n    n,\n    50.0 AS lot_h,\n    0 AS loe\n  FROM\n    cycle_lot\n  WHERE\n    max_lot_h > 50\n\n  UNION ALL\n\n  SELECT\n    n,\n    lot_h,\n    loe\n  FROM\n    window_events\n\n  UNION ALL\n\n  SELECT\n    c.n,\n    LEAST(c.max_lot_h, 300),\n    (SELECT COUNT(*) FROM window_events w WHERE w.n = c.n)\n  FROM\n    cycle_lot c\n  WHERE\n    c.max_lot_h > 50\n)\n\nSELECT\n  lot_h AS \"LMIS operating time (h)\",\n  loe AS \"LOE\"\nFROM\n  points\nORDER BY\n  lot_h\n"
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "trend",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "xField": "LMIS operating time (h)",
+                "legend": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "multi",
+                  "sort": "none"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "decimals": 0,
+                  "min": 0,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      },
+                      {
+                        "value": 5,
+                        "color": "red"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "LOE",
+                    "axisPlacement": "left",
+                    "axisSoftMax": 6,
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 0,
+                    "gradientMode": "none",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "stepAfter",
+                    "lineStyle": {
+                      "fill": "solid"
+                    },
+                    "lineWidth": 2,
+                    "pointSize": 5,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "always",
+                    "showValues": false,
+                    "spanNulls": true,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "dashed"
+                    }
+                  },
+                  "fieldMinMax": false
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "LMIS operating time (h)"
+                    },
+                    "properties": [
+                      {
+                        "id": "min",
+                        "value": 50
+                      },
+                      {
+                        "id": "max",
+                        "value": 300
+                      },
+                      {
+                        "id": "custom.axisLabel",
+                        "value": "LMIS operating time (h)"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
       "panel-7": {
         "kind": "Panel",
         "spec": {
@@ -2557,6 +2706,19 @@
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-40"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 0,
+                        "y": 16,
+                        "width": 8,
+                        "height": 8,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-43"
                         }
                       }
                     }
