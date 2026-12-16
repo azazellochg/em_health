@@ -24,6 +24,7 @@ Version 0.1a14
 * SEM Source LMIS emission current: hourly average of the emission current while the FIB External State is Maintain, instead of all samples. A new LMIS heating annotation marks the source heatings on this panel: the increments of the heat counter, or the Heat steps of the FIB Internal State on instruments without the counter
 * SEM Service info Source changes: new Heats column (heats_at_replacement). SEM Source LMIS heat cycles: instruments without the heat counter show the Heat steps of the FIB Internal State since the last source replacement
 * SEM Productivity: new Quickloader loads per day panel. The Specimen throughput row is no longer Arctis only
+* SEM Service info Total loads: new Quickloader column, the loads detected since the start of the data (Aquilos)
 
 Version 0.1a13
 ^^^^^^^^^^^^^^

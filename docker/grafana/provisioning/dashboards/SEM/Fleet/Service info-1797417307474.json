@@ -140,7 +140,7 @@
         "spec": {
           "id": 30,
           "title": "Total loads",
-          "description": "",
+          "description": "Autoloader cartridges and cassettes: the lifetime load counters. Quickloader: the loads detected from the Quickloader pressure since the start of the data (approximate, see Productivity Quickloader loads per day)",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -161,7 +161,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- latest lifetime load counters: autoloader cartridges and cassettes\nSELECT\n  i.name AS \"Instrument\",\n  MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCartridgeCounter') AS \"Cartridges\",\n  MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCassetteCounter') AS \"Cassettes\"\nFROM\n  instruments i\n  JOIN parameters p ON p.instrument_id = i.id\n  AND p.param_name IN ('LoadCartridgeCounter', 'LoadCassetteCounter')\n  CROSS JOIN LATERAL (\n    SELECT\n      d.value_num\n    FROM\n      data d\n    WHERE\n      d.instrument_id = i.id\n      AND d.param_id = p.param_id\n    ORDER BY\n      d.time DESC\n    LIMIT\n      1\n  ) d\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nGROUP BY\n  i.name\nORDER BY\n  i.name\n",
+                        "rawSql": "-- latest lifetime load counters: autoloader cartridges and cassettes. Quickloader: the loads detected since the\n-- start of the data (sem_quickloader_loads), instruments with a Quickloader gauge\nSELECT\n  i.name AS \"Instrument\",\n  c.cartridges AS \"Cartridges\",\n  c.cassettes AS \"Cassettes\",\n  q.loads AS \"Quickloader\"\nFROM\n  instruments i\n  LEFT JOIN LATERAL (\n    SELECT\n      MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCartridgeCounter') AS cartridges,\n      MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCassetteCounter') AS cassettes\n    FROM\n      parameters p\n      CROSS JOIN LATERAL (\n        SELECT\n          d.value_num\n        FROM\n          data d\n        WHERE\n          d.instrument_id = i.id\n          AND d.param_id = p.param_id\n        ORDER BY\n          d.time DESC\n        LIMIT\n          1\n      ) d\n    WHERE\n      p.instrument_id = i.id\n      AND p.param_name IN ('LoadCartridgeCounter', 'LoadCassetteCounter')\n  ) c ON TRUE\n  LEFT JOIN LATERAL (\n    SELECT\n      (SELECT COUNT(*) FROM sem_quickloader_loads l WHERE l.instrument_id = i.id) AS loads\n    FROM\n      parameters p\n    WHERE\n      p.instrument_id = i.id\n      AND p.param_name = 'Quickloader.QLG'\n  ) q ON TRUE\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\n  AND (c.cartridges IS NOT NULL OR c.cassettes IS NOT NULL OR q.loads IS NOT NULL)\nORDER BY\n  i.name\n",
                         "sql": {
                           "columns": [
                             {
