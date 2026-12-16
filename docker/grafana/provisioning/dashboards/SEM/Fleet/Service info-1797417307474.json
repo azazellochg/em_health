@@ -525,7 +525,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- FIB and FEG source changes (fibsem_source_replacements: the source age counter dropped to 0 or below half), newest\n-- first. Age: the age counter of the replaced source just before the change\nSELECT\n  i.name AS \"Instrument\",\n  r.component AS \"Source\",\n  r.replaced_at AS \"Replaced\",\n  r.age_at_replacement / 3600.0 AS \"Age (h)\"\nFROM\n  fibsem_source_replacements r\n  JOIN instruments i ON i.id = r.instrument_id\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nORDER BY\n  r.replaced_at DESC\n",
+                        "rawSql": "-- FIB and FEG source changes (fibsem_source_replacements: the source age counter dropped to 0 or below half), newest\n-- first. Age: the age counter of the replaced source just before the change. Heats: the heatings of the replaced LMIS\n-- (empty for FEG and plasma sources, and without a heat counter if the source was installed before the data starts)\nSELECT\n  i.name AS \"Instrument\",\n  r.component AS \"Source\",\n  r.replaced_at AS \"Replaced\",\n  r.age_at_replacement / 3600.0 AS \"Age (h)\",\n  r.heats_at_replacement AS \"Heats\"\nFROM\n  fibsem_source_replacements r\n  JOIN instruments i ON i.id = r.instrument_id\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nORDER BY\n  r.replaced_at DESC\n",
                         "sql": {
                           "columns": [
                             {

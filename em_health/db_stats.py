@@ -126,6 +126,7 @@ STATS: tuple[Stat, ...] = (
     Stat("events.gis_counters_daily", "view", SEM, deps=("events.gis_counter_values_daily",)),
     Stat("events.aperture_strip_replacements", "mview", SEM),
     Stat("events.fibsem_source_replacements", "mview", SEM),
+    Stat("events.sem_quickloader_loads", "mview", SEM),
     Stat("events.sem_cryocycles", "mview", SEM, deps=("events.sem_temperature_states",)),
     Stat("events.sem_temperature_states", "mview", SEM),
     Stat("events.sem_pressure_hourly", "cagg", SEM, policy=HOURLY),
