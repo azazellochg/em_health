@@ -71,9 +71,10 @@ ruff check && mypy                                       # lint and type check (
   `sql/events/views/`, the file name is the object name. They're registered in `db_stats.STATS` with their kind,
   databases, `deps` and, for caggs, the refresh policy (`HOURLY`/`DAILY`/`MONTHLY`). `deps` are the registered
   views the SQL reads from: keep them in sync by hand, no test checks them against the SQL.
-  `emhealth stats create|drop|refresh VIEW...|all` work out the order: `create` adds missing views (and missing
-  upstream ones), `create -f` and `drop` also rebuild/drop the downstream views, `refresh` refreshes downstream
-  views after the target. Drops use no CASCADE. Each view's comment is the md5 of its SQL file (set last in
+  Mviews refresh by a job every `interval` (default `MVIEW_REFRESH_INTERVAL`, 12 h; `em_off`, `tem_cryocycles` and
+  the `*_ready_states` use 30 min). `emhealth stats create|drop|refresh VIEW...|all` work out the order: `create`
+  adds missing views (and missing upstream ones), `create -f` and `drop` also rebuild/drop the downstream views,
+  `refresh` refreshes downstream views after the target. Drops use no CASCADE. Each view's comment is the md5 of its SQL file (set last in
   `create_one`, so don't put a `COMMENT ON` in the view SQL): `create` also recreates views whose file changed, with
   their downstream views, and a view without the comment counts as changed. A view change needs no migration,
   only a changelog entry describing the fix (don't add "rerun stats create" to it). A dropped or renamed view
@@ -88,12 +89,23 @@ ruff check && mypy                                       # lint and type check (
     `LAG(agg)`. Periods that cross midnight must be merged in an mview. A state logged only on change with few
     points (e.g. `sem_cryocycles`) is simpler to read from raw data in an mview (`LEAD(time)`).
   - Gaps (e.g. a missing heartbeat) are invisible to a cagg: `em_off` reads the raw heartbeat with `LEAD(time)`.
+  - Merging very many short periods (beam blank/unblank: millions of periods) with `range_agg` and filling small
+    gaps is slow: use gaps-and-islands (running `MAX(end_time)` over the preceding rows, a new island when a period
+    starts at least the gap after it), see `sem_acquiring_periods.sql`. Put such heavy steps in their own mview with
+    the default 12 h refresh and read it from the 30-min mviews (`*_ready_states`) instead of recomputing it there.
   - Views that sum time per state cut the `em_off` periods out with multiranges (`range_agg`, `tstzmultirange -`),
     see `vacuum_state_daily.sql`.
   - Replacements/resets (aperture strips, sources) are a drop from a non-zero value to 0 or below half: after a
     restart a counter can come back a little lower. Read them from raw data in an mview (`LAG(value_num)`), see
     `fibsem_source_replacements.sql`. Mviews read `events.data` per parameter with the same LATERAL `OFFSET 0`
     pattern as the dashboards.
+- At a server start (end of an `em_off` period) the server logs placeholder values before the real ones:
+  temperatures of 0 K, `Chamber.StateSC` 0 (Uninitialized), `ColumnTemperatureState` 0 (Undefined, often not
+  logged again), FEG UNKNOWN, TEM HT goes Off, Ready, On. Skip those points (`*_fleet_signals`, `sem_ready_states`) or
+  ignore the states for 5 min after the `em_off` end (`*_ready_states`).
+- Join `enum_values` on `enum_id` and `value` only: enum ids are unique across instruments.
+- TEM and SEM views come in pairs that follow the same rules (`*_fleet_signals`, `*_ready_states`,
+  `*_ppal_base_daily`, `*_cryocycles`): when a rule changes in one, check the other.
 - Cagg expressions must be immutable (e.g. `EXTRACT(EPOCH FROM time - 'epoch'::timestamptz)`, not
   `EXTRACT(EPOCH FROM time)`), otherwise TimescaleDB warns.
 - Scheduled jobs use static procedures with a `config` JSONB, never generated per-object code:
@@ -109,8 +121,11 @@ ruff check && mypy                                       # lint and type check (
   Pass import watermarks as values, not subqueries on local tables, so the filter runs on the microscope.
 
 ## Grafana dashboard SQL
-- Dashboards are v2 JSON in `docker/grafana/provisioning/dashboards/{TEM,SEM}`; queries are `rawSql` strings.
-  Edit them by replacing the JSON-encoded string, not by re-serializing the file.
+- Dashboards are v2 JSON in `docker/grafana/provisioning/dashboards/{TEM,SEM}/{Fleet,System,Modules}`; queries are
+  `rawSql` strings. Edit them by replacing the JSON-encoded string, not by re-serializing the file. The number at
+  the end of the file name (export time) changes when a dashboard is re-exported: find files by title, not by name.
+- Datasources: TEM queries set no datasource and use the default `tem` one. SEM queries use the hidden
+  `${sourceSEM}` variable (regex `^sem$`). The provisioned uids (`hm-tem`, `hm-sem`) are for alert rules.
 - Read `events.data` per parameter: `params p CROSS JOIN LATERAL (SELECT ... FROM data d WHERE d.param_id = p.param_id
   AND d.instrument_id = $instrument AND $__timeFilter(d.time) OFFSET 0) d`. The instrument filter is needed for
   compressed-batch pruning (segmentby `instrument_id`). Don't disable nested loops to force plans.
