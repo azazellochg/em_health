@@ -18,6 +18,7 @@ Version 0.1a14
 **Dashboards**
 
 * TEM Source Flash counters: X-FEGs showed 1 flash over the whole time range (their filament test line is a constant setting, never below 1). The panel now only counts flashes on cold FEGs
+* SEM Service info: new Source changes and Aperture strip changes tables listing the FIB/FEG source replacements (with the age of the replaced source) and the aperture strip replacements (with the erosion time of the most used aperture)
 
 Version 0.1a13
 ^^^^^^^^^^^^^^
