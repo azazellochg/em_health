@@ -30,24 +30,23 @@
        (Tcartridge), temp_cassette_gripper (Tcassette): K, see the temperature limits below
      - ln2_autoloader: Laldwr (%), as ln2_column
      - ppal: PPal (Pa), time-weighted mean over the time TMPalSpeed is above 95 % in the 24 h before the last
-       heartbeat (none if the turbo pump was not above 95 %). Under 1e-7 caution, under 1e-4 ok, under 5e-4
-       caution, else warning
+       heartbeat (none if the turbo pump was not above 95 %). Under 1e-4 ok, under 5e-4 caution, else warning
      - sal_cls, ln2_cls (Tundra): CompartmentStateCLS and LN2LevelCLSState, as sal_gate and ln2_gate
    - Detectors: falcon, ceta, ef_ccd (detector Availability: Up ok, Down critical)
-   Temperature limits (K): below the minimum warning, from the caution, warning and critical maximum upwards
-   caution, warning, critical. Dewars 75 / 85 / 130 / 140, docker and grippers 75 / 110 / 130 / 140,
-   holder 78 / 90 / 100 / 140.
+   Temperature limits (K): from the caution, warning and critical maximum upwards caution, warning, critical.
+   Dewars 85 / 130 / 140, docker and grippers 110 / 130 / 140, holder 90 / 100 / 140. 0 K is logged at server
+   start and is skipped.
 */
 CREATE VIEW events.tem_fleet_signals AS
   WITH
-    temp_limits (signal, param_name, warn_min, caution_max, warn_max, crit_max) AS (
+    temp_limits (signal, param_name, caution_max, warn_max, crit_max) AS (
       VALUES
-        ('temp_autoloader_dewar', 'taldwr', 75, 85, 130, 140),
-        ('temp_column_dewar', 'tcldwr', 75, 85, 130, 140),
-        ('temp_docker', 'tdocker', 75, 110, 130, 140),
-        ('temp_holder', 'tsample', 78, 90, 100, 140),
-        ('temp_cartridge_gripper', 'tcartridge', 75, 110, 130, 140),
-        ('temp_cassette_gripper', 'tcassette', 75, 110, 130, 140)
+        ('temp_autoloader_dewar', 'taldwr', 85, 130, 140),
+        ('temp_column_dewar', 'tcldwr', 85, 130, 140),
+        ('temp_docker', 'tdocker', 110, 130, 140),
+        ('temp_holder', 'tsample', 90, 100, 140),
+        ('temp_cartridge_gripper', 'tcartridge', 110, 130, 140),
+        ('temp_cassette_gripper', 'tcassette', 110, 130, 140)
     ),
 
     signal_params AS (
@@ -118,6 +117,8 @@ CREATE VIEW events.tem_fleet_signals AS
           FROM events.data d
           WHERE d.instrument_id = sp.instrument_id
             AND d.param_id = sp.param_id
+            -- temperatures log 0 at server start
+            AND NOT (sp.signal LIKE 'temp\_%' AND d.value_num = 0)
           ORDER BY time DESC
           LIMIT 1
         ) d
@@ -273,7 +274,7 @@ CREATE VIEW events.tem_fleet_signals AS
                  ELSE 'ok' END
           WHEN t.signal IS NOT NULL THEN
             CASE WHEN pk.value >= t.crit_max THEN 'critical'
-                 WHEN pk.value >= t.warn_max OR pk.value < t.warn_min THEN 'warning'
+                 WHEN pk.value >= t.warn_max THEN 'warning'
                  WHEN pk.value >= t.caution_max THEN 'caution'
                  ELSE 'ok' END
           WHEN pk.signal IN ('sal_cls', 'sal_gate') THEN
@@ -348,8 +349,7 @@ CREATE VIEW events.tem_fleet_signals AS
         w.end_time AS time,
         pp.value,
         NULL AS label,
-        CASE WHEN pp.value < 1e-7 THEN 'caution'
-             WHEN pp.value < 1e-4 THEN 'ok'
+        CASE WHEN pp.value < 1e-4 THEN 'ok'
              WHEN pp.value < 5e-4 THEN 'caution'
              ELSE 'warning' END AS value_severity
       FROM

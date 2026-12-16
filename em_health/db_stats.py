@@ -139,9 +139,10 @@ STATS: tuple[Stat, ...] = (
          deps=("events.em_off", "events.fib_beam_daily", "events.sem_beam_daily", "events.flm_beam_daily")),
     Stat("events.sem_ppal_base_daily", "mview", SEM, deps=("events.em_off",)),
     Stat("events.sem_chamber_base_daily", "mview", SEM, deps=("events.em_off",)),
+    Stat("events.sem_acquiring_periods", "mview", SEM,
+         deps=("events.fib_beam_daily", "events.sem_beam_daily", "events.flm_beam_daily")),
     Stat("events.sem_ready_states", "mview", SEM,
-         deps=("events.em_off", "events.sem_cryocycles", "events.fib_beam_daily",
-               "events.sem_beam_daily", "events.flm_beam_daily"),
+         deps=("events.em_off", "events.sem_cryocycles", "events.sem_acquiring_periods"),
          interval="30 minutes"),
 )
 
