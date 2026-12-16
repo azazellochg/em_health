@@ -28,6 +28,7 @@ Version 0.1a14
 * SEM Source: new Ion column stability (50-300h) panel: loss of emission events (LossOfEmissionTotal increments) over the LMIS operating time of the current LMIS, threshold at 5 (Aquilos)
 * SEM Column: new Avg warm-up time (-170 to 0 °C) panel, the cryo stage warm-up time averaged over the last 10 warm-ups (Aquilos)
 * SEM Column: new Avg cool-down time (+15 to -180 °C) panel, the cryo stage/shield cool-down time averaged over the last 10 cool-downs (Aquilos)
+* SEM Source FEG emission current: hourly average of the emission current while the FEG External State is OPERATE, instead of all samples
 
 Version 0.1a13
 ^^^^^^^^^^^^^^

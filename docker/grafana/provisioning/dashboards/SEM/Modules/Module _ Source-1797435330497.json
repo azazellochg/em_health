@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0345-47fd-94a8-684457567800",
-    "generation": 4,
-    "creationTimestamp": "2026-12-16T08:46:47Z",
+    "generation": 5,
+    "creationTimestamp": "2026-12-16T12:28:15Z",
     "labels": {},
     "annotations": {}
   },
@@ -75,12 +75,15 @@
           "iconColor": "red",
           "name": "SEM off",
           "filter": {
+            "exclude": false,
             "ids": [
               9,
               27,
               28,
               29,
-              30
+              30,
+              39,
+              40
             ]
           }
         }
@@ -2058,7 +2061,6 @@
             "version": "13.3.1",
             "spec": {
               "options": {
-                "xField": "LMIS operating time (h)",
                 "legend": {
                   "calcs": [
                     "lastNotNull"
@@ -2071,7 +2073,8 @@
                   "hideZeros": false,
                   "mode": "multi",
                   "sort": "none"
-                }
+                },
+                "xField": "LMIS operating time (h)"
               },
               "fieldConfig": {
                 "defaults": {
@@ -2393,7 +2396,7 @@
         "spec": {
           "id": 9,
           "title": "Emission current",
-          "description": "",
+          "description": "Hourly average of the FEG emission current while the FEG External State is OPERATE",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -2413,7 +2416,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "WITH matching_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FEG'\n    AND param_name = 'EmissionFEGParameter'\n)\n\nSELECT\n  time,\n  value\nFROM unnest((\n  SELECT lttb(\n    time,\n    value_num,\n    2 * (($__to - $__from) / $__interval_ms)::int\n  )\n  FROM data\n  WHERE instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM matching_param)\n    AND $__timeFilter(time)\n))\nORDER BY 1;\n",
+                        "rawSql": "-- FEG emission current averaged per hour, only while the FEG External State is OPERATE. Each emission sample\n-- takes the External State of the last state point before it (the state is logged only on changes)\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FEG'\n    AND param_name = 'ExternalStateParameter'\n),\n\nemission_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FEG'\n    AND param_name = 'EmissionFEGParameter'\n),\n\n-- state points in the range and the last one before it, then the emission samples\npoints AS (\n  (\n    SELECT\n      time,\n      value_num AS state,\n      NULL::DOUBLE PRECISION AS emission\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num,\n    NULL\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n\n  UNION ALL\n\n  SELECT\n    time,\n    NULL,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM emission_param)\n    AND $__timeFilter(time)\n),\n\n-- number the state runs: each emission sample falls in the run of the last state point\nruns AS (\n  SELECT\n    time,\n    state,\n    emission,\n    COUNT(state) OVER (ORDER BY time, state IS NULL) AS run\n  FROM\n    points\n),\n\nsamples AS (\n  SELECT\n    time,\n    emission,\n    MAX(state) OVER (PARTITION BY run) AS state\n  FROM\n    runs\n)\n\nSELECT\n  time_bucket('1 hour', time) AS time,\n  AVG(emission) AS value\nFROM\n  samples\nWHERE\n  emission IS NOT NULL\n  AND state = (\n    SELECT\n      ev.value\n    FROM\n      enum_values ev\n      JOIN state_param sp ON sp.enum_id = ev.enum_id\n    WHERE\n      ev.member_name = 'OPERATE'\n  )\nGROUP BY\n  1\nORDER BY\n  1\n",
                         "sql": {
                           "columns": [
                             {
