@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0345-47fd-94a8-684457567800",
-    "generation": 5,
-    "creationTimestamp": "2026-12-16T12:28:15Z",
+    "generation": 4,
+    "creationTimestamp": "2026-12-16T15:35:45Z",
     "labels": {},
     "annotations": {}
   },
@@ -133,7 +133,8 @@
           "name": "LMIS heating",
           "filter": {
             "ids": [
-              34
+              34,
+              44
             ]
           }
         }
@@ -2163,6 +2164,216 @@
           }
         }
       },
+      "panel-44": {
+        "kind": "Panel",
+        "spec": {
+          "id": 44,
+          "title": "LMIS suppressor voltage per heat",
+          "description": "Hourly median of the LMIS suppressor voltage while the FIB External State is Maintain. The dots mark the maximum of each LMIS heating cycle and the trend line is a linear fit of these maxima.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "time_series",
+                        "rawQuery": true,
+                        "rawSql": "-- LMIS suppressor voltage: hourly median, only while the FIB External State is Maintain. Each suppressor sample\n-- takes the External State of the last state point before it (the state is logged only on changes).\n-- Max suppressor voltage: the highest hourly median of each LMIS heating cycle (cycles split at the LMIS heatings,\n-- found as in the LMIS heating annotation), the input of the trend line\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'ExternalStateFIBParameter'\n),\n\nsuppressor_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'SuppressorFIBParameter'\n),\n\n-- state points in the range and the last one before it, then the suppressor samples\npoints AS (\n  (\n    SELECT\n      time,\n      value_num AS state,\n      NULL::DOUBLE PRECISION AS voltage\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num,\n    NULL\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n\n  UNION ALL\n\n  SELECT\n    time,\n    NULL,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM suppressor_param)\n    AND $__timeFilter(time)\n),\n\n-- number the state runs: each suppressor sample falls in the run of the last state point\nruns AS (\n  SELECT\n    time,\n    state,\n    voltage,\n    COUNT(state) OVER (ORDER BY time, state IS NULL) AS run\n  FROM\n    points\n),\n\nsamples AS (\n  SELECT\n    time,\n    voltage,\n    MAX(state) OVER (PARTITION BY run) AS state\n  FROM\n    runs\n),\n\nhourly AS (\n  SELECT\n    time_bucket('1 hour', time) AS time,\n    PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY voltage) AS voltage\n  FROM\n    samples\n  WHERE\n    voltage IS NOT NULL\n    AND state = (\n      SELECT\n        ev.value\n      FROM\n        enum_values ev\n        JOIN state_param sp ON sp.enum_id = ev.enum_id\n      WHERE\n        ev.member_name = 'Maintain'\n    )\n  GROUP BY\n    1\n),\n\n-- LMIS heatings: increments of the heat counter (Total Source Lifetime Heats) if the instrument logs it, otherwise\n-- each Heat step of the FIB Internal State (a Heat less than 30 min after the previous one is the same heating)\nheat_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'TotalLifetimeHeatsParameter'\n),\n\ninternal_state_param AS (\n  SELECT\n    p.param_id,\n    ev.value AS heat\n  FROM\n    parameters p\n    JOIN enum_values ev ON ev.enum_id = p.enum_id\n  WHERE\n    p.instrument_id = $instrument\n    AND p.component = 'FIB'\n    AND p.param_name = 'SteadfastInternalStateFIBParameter'\n    AND ev.member_name = 'Heat'\n    AND NOT EXISTS (SELECT 1 FROM heat_param)\n),\n\n-- points from 30 min before the range (to merge the Heat steps of one heating) and the last one before\nheat_points AS (\n  SELECT\n    p.param_id,\n    d.time,\n    d.value_num\n  FROM\n    (SELECT param_id FROM heat_param UNION ALL SELECT param_id FROM internal_state_param) p\n    CROSS JOIN LATERAL (\n      (\n        SELECT\n          time,\n          value_num\n        FROM\n          data\n        WHERE\n          instrument_id = $instrument\n          AND param_id = p.param_id\n          AND time < $__timeFrom()::TIMESTAMPTZ - INTERVAL '30 minutes'\n        ORDER BY\n          time DESC\n        LIMIT 1\n      )\n\n      UNION ALL\n\n      SELECT\n        time,\n        value_num\n      FROM\n        data\n      WHERE\n        instrument_id = $instrument\n        AND param_id = p.param_id\n        AND time >= $__timeFrom()::TIMESTAMPTZ - INTERVAL '30 minutes'\n        AND time <= $__timeTo()\n    ) d\n),\n\nchanges AS (\n  SELECT\n    param_id,\n    time,\n    value_num,\n    LAG(value_num) OVER (PARTITION BY param_id ORDER BY time) AS prev_value\n  FROM\n    heat_points\n),\n\nheat_steps AS (\n  SELECT\n    time,\n    LAG(time) OVER (ORDER BY time) AS prev_time\n  FROM\n    changes\n  WHERE\n    param_id = (SELECT param_id FROM internal_state_param)\n    AND value_num = (SELECT heat FROM internal_state_param)\n    AND prev_value IS DISTINCT FROM value_num\n),\n\nheats AS MATERIALIZED (\n  SELECT\n    time\n  FROM\n    changes\n  WHERE\n    param_id = (SELECT param_id FROM heat_param)\n    AND value_num > prev_value\n\n  UNION ALL\n\n  SELECT\n    time\n  FROM\n    heat_steps\n  WHERE\n    prev_time IS NULL\n    OR time >= prev_time + INTERVAL '30 minutes'\n),\n\n-- heating cycle of each hour: the number of heatings up to the start of the hour\ncycles AS (\n  SELECT\n    h.time,\n    h.voltage,\n    ROW_NUMBER() OVER (\n      PARTITION BY (SELECT COUNT(*) FROM heats x WHERE x.time <= h.time)\n      ORDER BY h.voltage DESC, h.time\n    ) AS rank\n  FROM\n    hourly h\n)\n\nSELECT\n  time,\n  voltage AS \"Suppressor voltage hourly\",\n  CASE WHEN rank = 1 THEN voltage END AS \"Max suppressor voltage\"\nFROM\n  cycles\nORDER BY\n  time\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [
+                {
+                  "kind": "Transformation",
+                  "group": "regression",
+                  "spec": {
+                    "options": {
+                      "modelType": "linear",
+                      "predictionCount": 100,
+                      "xFieldName": "Time",
+                      "yFieldName": "Max suppressor voltage"
+                    }
+                  }
+                }
+              ],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "legend": {
+                  "calcs": [],
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "multi",
+                  "sort": "none"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "volt",
+                  "decimals": 0,
+                  "min": -2000,
+                  "max": 2000,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "left",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 0,
+                    "gradientMode": "none",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineStyle": {
+                      "fill": "solid"
+                    },
+                    "lineWidth": 2,
+                    "pointSize": 5,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "never",
+                    "showValues": false,
+                    "spanNulls": true,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "fieldMinMax": false
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Max suppressor voltage"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.drawStyle",
+                        "value": "points"
+                      },
+                      {
+                        "id": "custom.pointSize",
+                        "value": 9
+                      },
+                      {
+                        "id": "custom.spanNulls",
+                        "value": false
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "green",
+                              "value": 0
+                            },
+                            {
+                              "color": "light-yellow",
+                              "value": 1500
+                            },
+                            {
+                              "color": "light-orange",
+                              "value": 1800
+                            },
+                            {
+                              "color": "light-red",
+                              "value": 1950
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "Linear regression Max suppressor voltage"
+                    },
+                    "properties": [
+                      {
+                        "id": "displayName",
+                        "value": "Trend line"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
       "panel-7": {
         "kind": "Panel",
         "spec": {
@@ -2722,6 +2933,19 @@
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-43"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 8,
+                        "y": 16,
+                        "width": 16,
+                        "height": 8,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-44"
                         }
                       }
                     }

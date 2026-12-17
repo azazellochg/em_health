@@ -32,6 +32,7 @@ Version 0.1a14
 * SEM Source IGP1 and IGP2 pressure: only the hours when the E-column mid-section was Pumped (E-Column.MidSectionState). The series are medians, renamed from average
 * SEM Source IGP3 pressure: only the hours when the I-column was Pumped (I-Column.State). The series are medians, renamed from average
 * SEM Source IGP4 pressure (Arctis): only the hours when the I-column differential pumping chamber was Pumped (IDP.State). The series are medians, renamed from average
+* SEM Source: new LMIS suppressor voltage panel, the hourly median of the FIB suppressor voltage while the FIB External State is Maintain, the maximum of each LMIS heating cycle and a linear trend line of these maxima, with the LMIS heating annotation (Aquilos, Scios)
 * SEM Module | Column dashboard renamed to Module | Chamber
 
 Version 0.1a13
