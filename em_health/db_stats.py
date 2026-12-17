@@ -100,8 +100,6 @@ STATS: tuple[Stat, ...] = (
     Stat("events.image_counters_daily", "view", TEM, deps=("events.image_counter_values_daily",)),
     Stat("events.tem_cryocycles", "mview", TEM, interval="30 minutes"),
     Stat("events.tem_pressure_hourly", "cagg", TEM, policy=HOURLY),
-    Stat("events.tem_pressure_daily", "cagg", TEM, deps=("events.tem_pressure_hourly",), policy=DAILY),
-    Stat("events.tem_pressure_monthly", "cagg", TEM, deps=("events.tem_pressure_daily",), policy=MONTHLY),
 
     Stat("events.epu_sessions", "mview", TEM),
     Stat("events.epu_runs", "mview", TEM, deps=("events.epu_sessions",)),

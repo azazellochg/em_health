@@ -12,7 +12,12 @@ $$
       DROP MATERIALIZED VIEW IF EXISTS events.sem_pressure_monthly;
       DROP MATERIALIZED VIEW IF EXISTS events.sem_pressure_daily;
 
-      -- 2. Update schema version
+      -- 2. Drop tem_pressure_monthly and tem_pressure_daily caggs (and their refresh policies): the TEM pressure panels
+      -- roll their daily medians up from tem_pressure_hourly
+      DROP MATERIALIZED VIEW IF EXISTS events.tem_pressure_monthly;
+      DROP MATERIALIZED VIEW IF EXISTS events.tem_pressure_daily;
+
+      -- 3. Update schema version
       UPDATE public.schema_info SET version = 16, updated = NOW();
     END IF;
   END

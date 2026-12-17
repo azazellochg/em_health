@@ -1085,41 +1085,6 @@
                     "refId": "hourly",
                     "hidden": false
                   }
-                },
-                {
-                  "kind": "PanelQuery",
-                  "spec": {
-                    "query": {
-                      "kind": "DataQuery",
-                      "group": "grafana-postgresql-datasource",
-                      "version": "v0",
-                      "spec": {
-                        "editorMode": "code",
-                        "format": "time_series",
-                        "rawQuery": true,
-                        "rawSql": "SELECT\n  day AS time,\n  param_name,\n  mean_value/100000.0 AS \"24-hour average\"\nFROM tem_pressure_daily\nWHERE\n  instrument_id = $instrument\n  AND param_name = 'HTTankSF6Pressure'\n  AND $__timeFilter(day)\nORDER BY day",
-                        "sql": {
-                          "columns": [
-                            {
-                              "parameters": [],
-                              "type": "function"
-                            }
-                          ],
-                          "groupBy": [
-                            {
-                              "property": {
-                                "type": "string"
-                              },
-                              "type": "groupBy"
-                            }
-                          ],
-                          "limit": 50
-                        }
-                      }
-                    },
-                    "refId": "daily",
-                    "hidden": false
-                  }
                 }
               ],
               "transformations": [
@@ -1588,7 +1553,7 @@
         "spec": {
           "id": 25,
           "title": "IGPa pressure",
-          "description": "",
+          "description": "Hourly and daily median of the IGPa pressure while the FegState was Operate the whole hour: hours with any other FEG state are left out",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1605,7 +1570,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  hour AS time,\n  param_name,\n  mean_value AS \"1-hour average\"\nFROM tem_pressure_hourly\nWHERE\n  instrument_id = $instrument\n  AND param_name = 'IGPaPressure'\n  AND $__timeFilter(hour)\nORDER BY hour",
+                        "rawSql": "-- IGPa pressure median per hour (tem_pressure_hourly) over the hours when the FegState was Operate the whole hour:\n-- hours with any other FEG state are left out. The state is logged only on changes: a period lasts until the next state\n-- point\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND lower(param_name) = 'fegstate'\n    -- Glacios and Tundra also log the extraction mode (Standard/Low) as FegState\n    AND lower(display_name) = 'feg state'\n),\n\nok_states AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name IN (\n      'Operate'\n    )\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods in any other state\nnot_ok AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num NOT IN (SELECT value FROM ok_states)\n)\n\nSELECT\n  time_bucket('1 hour', h.hour) AS time,\n  h.param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) AS \"1-hour median\"\nFROM\n  tem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name = 'IGPaPressure'\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_ok) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1,\n  2\nORDER BY\n  1;\n",
                         "sql": {
                           "columns": [
                             {
@@ -1640,7 +1605,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  day AS time,\n  param_name,\n  mean_value AS \"24-hour average\"\nFROM tem_pressure_daily\nWHERE\n  instrument_id = $instrument\n  AND param_name = 'IGPaPressure'\n  AND $__timeFilter(day)\nORDER BY day",
+                        "rawSql": "-- IGPa pressure median per day (tem_pressure_hourly) over the hours when the FegState was Operate the whole hour: hours\n-- with any other FEG state are left out. The state is logged only on changes: a period lasts until the next state point\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND lower(param_name) = 'fegstate'\n    -- Glacios and Tundra also log the extraction mode (Standard/Low) as FegState\n    AND lower(display_name) = 'feg state'\n),\n\nok_states AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name IN (\n      'Operate'\n    )\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods in any other state\nnot_ok AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num NOT IN (SELECT value FROM ok_states)\n)\n\nSELECT\n  time_bucket('1 day', h.hour) AS time,\n  h.param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) AS \"24-hour median\"\nFROM\n  tem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name = 'IGPaPressure'\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_ok) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1,\n  2\nORDER BY\n  1;\n",
                         "sql": {
                           "columns": [
                             {
@@ -1855,7 +1820,7 @@
         "spec": {
           "id": 27,
           "title": "IGPf current",
-          "description": "For C-FEG it is always 0.0 uA",
+          "description": "Hourly and daily median of the IGPf (IGP3) current while the FegState was Operate the whole hour: hours with any other FEG state are left out. For C-FEG it is always 0.0 uA",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1872,7 +1837,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  hour AS time,\n  param_name,\n  mean_value*1e6 AS \"1-hour average\"\nFROM tem_pressure_hourly\nWHERE\n  instrument_id = $instrument\n  AND param_name IN ('IGP3Current', 'IGPfCurrent')\n  AND $__timeFilter(hour)\nORDER BY hour",
+                        "rawSql": "-- IGPf (IGP3) current median per hour (tem_pressure_hourly) over the hours when the FegState was Operate the whole\n-- hour: hours with any other FEG state are left out. The state is logged only on changes: a period lasts until the next\n-- state point\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND lower(param_name) = 'fegstate'\n    -- Glacios and Tundra also log the extraction mode (Standard/Low) as FegState\n    AND lower(display_name) = 'feg state'\n),\n\nok_states AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name IN (\n      'Operate'\n    )\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods in any other state\nnot_ok AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num NOT IN (SELECT value FROM ok_states)\n)\n\nSELECT\n  time_bucket('1 hour', h.hour) AS time,\n  h.param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) * 1e6 AS \"1-hour median\"\nFROM\n  tem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name IN ('IGP3Current', 'IGPfCurrent')\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_ok) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1,\n  2\nORDER BY\n  1;\n",
                         "sql": {
                           "columns": [
                             {
@@ -1907,7 +1872,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  day AS time,\n  param_name,\n  mean_value*1e6 AS \"24-hour average\"\nFROM tem_pressure_daily\nWHERE\n  instrument_id = $instrument\n  AND param_name IN ('IGP3Current', 'IGPfCurrent')\n  AND $__timeFilter(day)\nORDER BY day",
+                        "rawSql": "-- IGPf (IGP3) current median per day (tem_pressure_hourly) over the hours when the FegState was Operate the whole hour:\n-- hours with any other FEG state are left out. The state is logged only on changes: a period lasts until the next state\n-- point\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND lower(param_name) = 'fegstate'\n    -- Glacios and Tundra also log the extraction mode (Standard/Low) as FegState\n    AND lower(display_name) = 'feg state'\n),\n\nok_states AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name IN (\n      'Operate'\n    )\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods in any other state\nnot_ok AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num NOT IN (SELECT value FROM ok_states)\n)\n\nSELECT\n  time_bucket('1 day', h.hour) AS time,\n  h.param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) * 1e6 AS \"24-hour median\"\nFROM\n  tem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name IN ('IGP3Current', 'IGPfCurrent')\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_ok) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1,\n  2\nORDER BY\n  1;\n",
                         "sql": {
                           "columns": [
                             {
