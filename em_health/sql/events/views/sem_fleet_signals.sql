@@ -34,7 +34,8 @@
      - ppal: Autoloader.PPal (Pa), time-weighted mean over the time the turbo pump is On (Autoloader.TMPal.State) and
        above 95 % (Autoloader.TMP) in the 24 h before the last heartbeat (none if it was not). Under 1e-4 ok,
        under 5e-4 caution, else warning
-   - Insertables: gis (SystemStatus Insertable_Devices.GIS_Port_*), sputter_coater (Insertable_Devices.Sputter_Coater)
+   - Insertables: gis (SystemStatus Insertable_Devices.GIS_Port_* and Insertable_Devices.MultiChem_Port_*),
+     sputter_coater (Insertable_Devices.Sputter_Coater)
    - Detectors: detector (SystemStatus Detectors.*)
    Temperature limits (K): from the caution, warning and critical maximum upwards caution, warning, critical.
    Dewars 85 / 130 / 140, docker and grippers 110 / 130 / 140, holder 90 / 100 / 140. 0 K is logged at server
@@ -71,7 +72,8 @@ CREATE VIEW events.sem_fleet_signals AS
           WHEN lower(param_name) = 'console.compressed_air' THEN 'compressed_air'
           WHEN lower(param_name) = 'electron_column.optics' THEN 'electron_optics'
           WHEN lower(param_name) = 'ion_column.optics' THEN 'ion_optics'
-          WHEN lower(param_name) LIKE 'insertable\_devices.gis\_port%' THEN 'gis'
+          WHEN (lower(param_name) LIKE 'insertable\_devices.gis\_port%'
+                OR lower(param_name) LIKE 'insertable\_devices.multichem\_port%') THEN 'gis'
           WHEN lower(param_name) = 'insertable_devices.sputter_coater' THEN 'sputter_coater'
           WHEN lower(param_name) LIKE 'detectors.%' THEN 'detector'
           ELSE (SELECT t.signal FROM temp_limits t WHERE t.param_name = lower(p.param_name))
@@ -92,6 +94,7 @@ CREATE VIEW events.sem_fleet_signals AS
                                          'electron_column.optics', 'ion_column.optics',
                                          'insertable_devices.sputter_coater')
                    OR lower(param_name) LIKE 'insertable\_devices.gis\_port%'
+                   OR lower(param_name) LIKE 'insertable\_devices.multichem\_port%'
                    OR lower(param_name) LIKE 'detectors.%'))
         )
     ),

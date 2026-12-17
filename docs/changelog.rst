@@ -16,6 +16,7 @@ Version 0.1a14
 
 **SEM views**
 
+* sem_fleet_signals: the gis signal only read the GIS_Port SystemStatus modules, so MultiChem GIS ports (Hydra) were never shown. It now reads the MultiChem_Port modules too; modules that were never Available stay hidden
 * sem_ready_states: not ready rules per state like tem_ready_states instead of ignoring all failures shorter than 3 min. Ignored: all states for 5 min after a server start, the plasma FIB for 5 min from a purge (gas change) and in WaitingForHtEnable followed by On, the chamber for 2 min from a Quickloader transfer and Busy, Unknown or Pumping under 3 min at a Hivac/Lovac switch (sputtering). The Ga FIB source in Maintain, Idle, Acquiring or Heatingonrequest counts as ready, the plasma FIB source only in On. Not ready periods under 30 s count as ready. The failing states list every failing value of the period
 * new sem_acquiring_periods mview: the acquisition periods (a beam in use, gaps under 1 min merged) read by sem_ready_states, refreshed every 12 h. sem_ready_states no longer merges the beam periods at each refresh: 2.6 s instead of 9-10 s
 * fibsem_source_replacements: new heats_at_replacement column, the number of heatings of the replaced LMIS: the last value of the heat counter (Total Source Lifetime Heats) or, without the counter, the Heat steps of the FIB Internal State since the previous replacement
