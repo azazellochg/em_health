@@ -20,6 +20,8 @@ Version 0.1a14
 **Dashboards**
 
 * TEM Source Flash counters: X-FEGs showed 1 flash over the whole time range (their filament test line is a constant setting, never below 1). The panel now only counts flashes on cold FEGs
+* TEM Detectors Projection vacuum: only the pressures while the VacuumState is All Vacuum (column valves or liners opened or closed), between 0 and 80000 Pa: the -1 Pa (Krios) and 100000 Pa (Glacios, Tundra) values are dropped
+* TEM Detectors Sensor temperature: only the temperatures while the VacuumState is All Vacuum (column valves or liners opened or closed)
 * SEM Service info: new Source changes and Aperture strip changes tables listing the FIB/FEG source replacements (with the age of the replaced source) and the aperture strip replacements (with the erosion time of the most used aperture)
 * SEM Source LMIS emission current: hourly average of the emission current while the FIB External State is Maintain, instead of all samples. A new LMIS heating annotation marks the source heatings on this panel: the increments of the heat counter, or the Heat steps of the FIB Internal State on instruments without the counter
 * SEM Service info Source changes: new Heats column (heats_at_replacement). SEM Source LMIS heat cycles: instruments without the heat counter show the Heat steps of the FIB Internal State since the last source replacement
