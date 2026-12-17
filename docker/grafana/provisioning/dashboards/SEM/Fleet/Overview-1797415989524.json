@@ -35,7 +35,7 @@
         "spec": {
           "id": 14,
           "title": "Instruments",
-          "description": "Total errors from the table below. An instrument with no data for 2 h counts as one critical error",
+          "description": "Caution, warning and critical signals of the selected instruments (the Health matrix below). An instrument with no data for 2 h counts as one critical signal",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -856,7 +856,7 @@
         "spec": {
           "id": 7,
           "title": "Availability",
-          "description": "- Acquiring: e-beam or ion beam unblanked or FLM running\n- Ready: server on, chamber Pumped, FEG Operate, FIB source on (plasma On; Ga Idle, Acquiring, Maintain or Heating on request) and, on autoloader systems, column Cryo or Room\n- Cryo cycle: column cryo cycle, warm-up or cool-down (autoloader systems), cryo stage warm-up or cool-down (Aquilos). Failures shorter than 3 min are ignored\n- Not ready: server on but a state fails. Ignored: 5 min after plasma gas change, 2 min after Quickloader transfer, 5 min after a server start, 3 min after sputtering, not ready periods under 30 s\n- Off: controlled server shutdown; no data: missing heartbeat or not imported yet\n\nRefreshed every 30 min.",
+          "description": "- Acquiring: e-beam or ion beam unblanked or FLM running\n- Ready: server on, chamber Pumped, FEG Operate, FIB source on (plasma On; Ga Idle, Acquiring, Maintain or Heating on request) and, on autoloader systems, column Cryo or Room\n- Cryo cycle: column cryo cycle, warm-up or cool-down (autoloader systems), cryo stage warm-up or cool-down (Aquilos)\n- Not ready: server on but a state fails. Ignored: 5 min after plasma gas change, 2 min after Quickloader transfer, 5 min after a server start, chamber Busy, Unknown or Pumping under 3 min after a chamber mode switch (Hivac, Lovac, sputtering), not ready periods under 30 s\n- Off: controlled server shutdown; no data: missing heartbeat or not imported yet\n\nRefreshed every 30 min.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1110,7 +1110,7 @@
         "spec": {
           "id": 9,
           "title": "Downtime",
-          "description": "Not ready periods (server is on but a condition fails) of at least 30 s. State categories: Chamber, FEG, FIB, Column, Server",
+          "description": "Not ready periods (server is on but a condition fails) of at least 30 s. State categories: Chamber, FEG, FIB, Column",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1130,7 +1130,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- not ready periods of at least 5 min\nSELECT\n  i.name AS \"Instrument\",\n  r.start_time AS \"Start\",\n  r.end_time AS \"End\",\n  EXTRACT(EPOCH FROM r.end_time - r.start_time) AS \"Duration\",\n  r.reason AS \"Failing states\"\nFROM sem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n  AND r.state = 'not ready'\n  AND r.start_time < $__timeTo()\n  AND r.end_time > $__timeFrom()\nORDER BY r.start_time DESC\n",
+                        "rawSql": "-- not ready periods of at least 30 s\nSELECT\n  i.name AS \"Instrument\",\n  r.start_time AS \"Start\",\n  r.end_time AS \"End\",\n  EXTRACT(EPOCH FROM r.end_time - r.start_time) AS \"Duration\",\n  r.reason AS \"Failing states\"\nFROM sem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n  AND r.state = 'not ready'\n  AND r.start_time < $__timeTo()\n  AND r.end_time > $__timeFrom()\nORDER BY r.start_time DESC\n",
                         "sql": {
                           "columns": [
                             {
