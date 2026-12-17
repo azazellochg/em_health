@@ -130,8 +130,6 @@ STATS: tuple[Stat, ...] = (
     Stat("events.sem_cryocycles", "mview", SEM, deps=("events.sem_temperature_states",)),
     Stat("events.sem_temperature_states", "mview", SEM),
     Stat("events.sem_pressure_hourly", "cagg", SEM, policy=HOURLY),
-    Stat("events.sem_pressure_daily", "cagg", SEM, deps=("events.sem_pressure_hourly",), policy=DAILY),
-    Stat("events.sem_pressure_monthly", "cagg", SEM, deps=("events.sem_pressure_daily",), policy=MONTHLY),
     Stat("events.sem_fleet_signals", "view", SEM, deps=("events.sem_pressure_hourly",)),
     Stat("events.fib_beam_daily", "cagg", SEM, policy=DAILY),
     Stat("events.sem_beam_daily", "cagg", SEM, policy=DAILY),

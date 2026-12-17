@@ -155,8 +155,8 @@ class TestEMHealth(unittest.TestCase):
                                                                       "events.sem_beamtime_daily",
                                                                       "events.sem_ppal_base_daily",
                                                                       "events.sem_chamber_base_daily"})
-        self.assertEqual(db_stats.ordered(sem, db_stats.upstream(sem, ["events.sem_pressure_monthly"])),
-                         ["events.sem_pressure_hourly", "events.sem_pressure_daily", "events.sem_pressure_monthly"])
+        self.assertEqual(db_stats.ordered(sem, db_stats.upstream(sem, ["events.sem_cryocycles"])),
+                         ["events.sem_temperature_states", "events.sem_cryocycles"])
 
     def test_pgtap_tem(self):
         """ pgTAP tests for TEM. """
