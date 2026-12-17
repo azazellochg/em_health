@@ -4,6 +4,10 @@ Changelog
 Version 0.1a14
 ^^^^^^^^^^^^^^
 
+**Infrastructure**
+
+* parameters and parameters_history: event_name was NOT NULL, so importing an XML with a parameter without an EventName failed. The column now accepts NULL (migration 016)
+
 **TEM views**
 
 * tem_ready_states: not ready rules per state instead of ignoring all failures shorter than 3 min. HT and other FEG states fail at once, vacuum failures under 10 s and FEG flashing or ramping under 3 min are ignored, as are all states for 5 min after a server start and the vacuum for 2 min after a cryo cycle. Not ready periods under 30 s count as ready. The failing states list every failing value of the period: short restarts no longer have an empty list

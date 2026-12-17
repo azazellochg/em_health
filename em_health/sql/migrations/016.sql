@@ -17,7 +17,11 @@ $$
       DROP MATERIALIZED VIEW IF EXISTS events.tem_pressure_monthly;
       DROP MATERIALIZED VIEW IF EXISTS events.tem_pressure_daily;
 
-      -- 3. Update schema version
+      -- 3. Allow parameters without an EventName in the HM config XML
+      ALTER TABLE events.parameters ALTER COLUMN event_name DROP NOT NULL;
+      ALTER TABLE events.parameters_history ALTER COLUMN event_name DROP NOT NULL;
+
+      -- 4. Update schema version
       UPDATE public.schema_info SET version = 16, updated = NOW();
     END IF;
   END
