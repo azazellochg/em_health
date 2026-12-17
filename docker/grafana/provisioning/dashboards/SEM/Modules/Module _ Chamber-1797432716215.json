@@ -670,7 +670,7 @@
         "spec": {
           "id": 48,
           "title": "QuickLoader pressure",
-          "description": "QuickLoader (QLG) pressure from the raw data, downsampled with LTTB",
+          "description": "",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -690,7 +690,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "-- QuickLoader QLG pressure from the raw data, downsampled with LTTB\nSELECT\n  time,\n  value AS \"QLG pressure\"\nFROM unnest((\n  SELECT\n    lttb(time, value_num, 2 * (($__to - $__from) / $__interval_ms)::int)\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (\n      SELECT\n        param_id\n      FROM\n        parameters\n      WHERE\n        instrument_id = $instrument\n        AND lower(param_name) = 'quickloader.qlg'\n    )\n    AND $__timeFilter(time)\n))\nORDER BY\n  1;\n",
+                        "rawSql": "SELECT\n  hour AS time,\n  param_name,\n  mean_value AS \"1-hour average\"\nFROM sem_pressure_hourly\nWHERE\n  instrument_id = $instrument\n  AND param_name = 'Quickloader.QLG'\n  AND $__timeFilter(hour)\nORDER BY hour",
                         "sql": {
                           "columns": [
                             {
@@ -714,12 +714,65 @@
                         "grafana.app/export-datasource-name": "${sourceSEM}"
                       }
                     },
-                    "refId": "A",
+                    "refId": "hourly",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "time_series",
+                        "rawQuery": true,
+                        "rawSql": "-- Quickloader.QLG median per day, rolled up from the hourly medians (sem_pressure_hourly)\nSELECT\n  time_bucket('1 day', hour) AS time,\n  param_name,\n  approx_percentile(0.5, rollup(percentile_hourly)) AS \"24-hour average\"\nFROM\n  sem_pressure_hourly\nWHERE\n  instrument_id = $instrument\n  AND param_name = 'Quickloader.QLG'\n  AND $__timeFilter(hour)\nGROUP BY\n  1,\n  2\nORDER BY\n  1\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "daily",
                     "hidden": false
                   }
                 }
               ],
-              "transformations": [],
+              "transformations": [
+                {
+                  "kind": "Transformation",
+                  "group": "renameByRegex",
+                  "spec": {
+                    "options": {
+                      "regex": "(.*)Quickloader.QLG",
+                      "renamePattern": "$1"
+                    }
+                  }
+                }
+              ],
               "queryOptions": {}
             }
           },

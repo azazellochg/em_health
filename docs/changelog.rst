@@ -16,14 +16,14 @@ Version 0.1a14
 * new sem_acquiring_periods mview: the acquisition periods (a beam in use, gaps under 1 min merged) read by sem_ready_states, refreshed every 12 h. sem_ready_states no longer merges the beam periods at each refresh: 2.6 s instead of 9-10 s
 * fibsem_source_replacements: new heats_at_replacement column, the number of heatings of the replaced LMIS: the last value of the heat counter (Total Source Lifetime Heats) or, without the counter, the Heat steps of the FIB Internal State since the previous replacement
 * new sem_quickloader_loads mview: Quickloader sample loads (Aquilos) detected from the Quickloader pressure and the chamber vacuum interlock (pumped from atmosphere, gate valve open for more than 5 s, not vented right after). Approximate: the Quickloader logs no valve states
-* sem_pressure_daily and sem_pressure_monthly caggs are dropped (migration 016): nothing reads them. The SEM IGP panels roll their daily medians up from sem_pressure_hourly, the QuickLoader pressure panel reads the raw data
+* sem_pressure_daily and sem_pressure_monthly caggs are dropped (migration 016): nothing reads them. The SEM IGP panels roll their daily medians up from sem_pressure_hourly, as does the QuickLoader pressure panel
 
 **Dashboards**
 
 * TEM Source Flash counters: X-FEGs showed 1 flash over the whole time range (their filament test line is a constant setting, never below 1). The panel now only counts flashes on cold FEGs
 * TEM Detectors Projection vacuum: only the pressures while the VacuumState is All Vacuum (column valves or liners opened or closed), between 0 and 80000 Pa: the -1 Pa (Krios) and 100000 Pa (Glacios, Tundra) values are dropped
 * TEM Detectors Sensor temperature: only the temperatures while the VacuumState is All Vacuum (column valves or liners opened or closed)
-* SEM Chamber QuickLoader pressure: the QLG pressure from the raw data downsampled with LTTB, instead of the hourly and daily averages
+* SEM Chamber QuickLoader pressure: the daily series is rolled up from sem_pressure_hourly (same daily medians as before)
 * SEM Service info: new Source changes and Aperture strip changes tables listing the FIB/FEG source replacements (with the age of the replaced source) and the aperture strip replacements (with the erosion time of the most used aperture)
 * SEM Source LMIS emission current: hourly average of the emission current while the FIB External State is Maintain, instead of all samples. A new LMIS heating annotation marks the source heatings on this panel: the increments of the heat counter, or the Heat steps of the FIB Internal State on instruments without the counter
 * SEM Service info Source changes: new Heats column (heats_at_replacement). SEM Source LMIS heat cycles: instruments without the heat counter show the Heat steps of the FIB Internal State since the last source replacement
