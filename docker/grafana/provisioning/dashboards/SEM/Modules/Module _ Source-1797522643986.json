@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0345-47fd-94a8-684457567800",
-    "generation": 4,
-    "creationTimestamp": "2026-12-16T15:35:45Z",
+    "generation": 6,
+    "creationTimestamp": "2026-12-17T11:28:07Z",
     "labels": {},
     "annotations": {}
   },
@@ -2374,6 +2374,137 @@
           }
         }
       },
+      "panel-45": {
+        "kind": "Panel",
+        "spec": {
+          "id": 45,
+          "title": "Gas usage daily",
+          "description": "",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "time_series",
+                        "rawQuery": true,
+                        "rawSql": "-- Hours of plasma source use per gas and day: positive increments of the GasUsage counters (s), resets ignored\nWITH params AS (\n  SELECT\n    param_id,\n    substring(param_name FROM '^GasUsage_(.+)Parameter$') AS gas\n  FROM parameters\n  WHERE instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name LIKE 'GasUsage_%Parameter'\n),\nincrements AS (\n  SELECT\n    p.gas,\n    d.time,\n    d.value_num - LAG(d.value_num) OVER (PARTITION BY p.gas ORDER BY d.time) AS increment\n  FROM\n    params p\n    CROSS JOIN LATERAL (\n      SELECT time, value_num\n      FROM data d\n      WHERE d.instrument_id = $instrument\n        AND d.param_id = p.param_id\n        AND $__timeFilter(d.time)\n      OFFSET 0\n    ) d\n)\nSELECT\n  time_bucket('1 day', time) AS time,\n  gas AS metric,\n  SUM(GREATEST(increment, 0)) / 3600.0 AS hours\nFROM increments\nGROUP BY 1, 2\nORDER BY 1, 2\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "barchart",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "barRadius": 0,
+                "barWidth": 0.97,
+                "fullHighlight": false,
+                "groupWidth": 0.7,
+                "legend": {
+                  "calcs": [],
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "orientation": "vertical",
+                "showValue": "auto",
+                "stacking": "normal",
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "multi",
+                  "sort": "desc"
+                },
+                "xField": "Time",
+                "xTickLabelRotation": 0,
+                "xTickLabelSpacing": 100
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "h",
+                  "min": 0,
+                  "max": 24,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "left",
+                    "fillOpacity": 80,
+                    "gradientMode": "none",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "lineWidth": 1,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
       "panel-7": {
         "kind": "Panel",
         "spec": {
@@ -2981,6 +3112,19 @@
                       "spec": {
                         "x": 3,
                         "y": 0,
+                        "width": 13,
+                        "height": 6,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-45"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 16,
+                        "y": 0,
                         "width": 4,
                         "height": 3,
                         "element": {
@@ -2992,26 +3136,26 @@
                     {
                       "kind": "GridLayoutItem",
                       "spec": {
-                        "x": 7,
+                        "x": 20,
                         "y": 0,
                         "width": 4,
                         "height": 3,
                         "element": {
                           "kind": "ElementReference",
-                          "name": "panel-42"
+                          "name": "panel-37"
                         }
                       }
                     },
                     {
                       "kind": "GridLayoutItem",
                       "spec": {
-                        "x": 3,
+                        "x": 16,
                         "y": 3,
                         "width": 4,
                         "height": 3,
                         "element": {
                           "kind": "ElementReference",
-                          "name": "panel-37"
+                          "name": "panel-42"
                         }
                       }
                     }
