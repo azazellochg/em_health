@@ -29,6 +29,10 @@ Version 0.1a14
 * SEM Column: new Avg warm-up time (-170 to 0 °C) panel, the cryo stage warm-up time averaged over the last 10 warm-ups (Aquilos)
 * SEM Column: new Avg cool-down time (+15 to -180 °C) panel, the cryo stage/shield cool-down time averaged over the last 10 cool-downs (Aquilos)
 * SEM Source FEG emission current: hourly average of the emission current while the FEG External State is OPERATE, instead of all samples
+* SEM Source IGP1 and IGP2 pressure: only the hours when the E-column mid-section was Pumped (E-Column.MidSectionState). The series are medians, renamed from average
+* SEM Source IGP3 pressure: only the hours when the I-column was Pumped (I-Column.State). The series are medians, renamed from average
+* SEM Source IGP4 pressure (Arctis): only the hours when the I-column differential pumping chamber was Pumped (IDP.State). The series are medians, renamed from average
+* SEM Module | Column dashboard renamed to Module | Chamber
 
 Version 0.1a13
 ^^^^^^^^^^^^^^
