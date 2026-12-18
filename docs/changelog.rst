@@ -31,6 +31,7 @@ Version 0.1a14
 * SEM Productivity: new Quickloader loads per day panel
 * SEM Chamber (renamed from Column): new average cryo stage warm-up and cool-down times (Aquilos)
 * SEM Autoloader, SEM FLM and TEM SemiAutoloader list only the instruments that have these modules
+* TEM Detectors Projection vacuum picks the gauge from the parameters the instrument logs instead of its template
 
 Version 0.1a13
 ^^^^^^^^^^^^^^
