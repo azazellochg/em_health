@@ -296,7 +296,15 @@ END;
 $func$;
 $sql$;
 
-      -- 5. Update schema version
+      -- 5. Hourly caggs re-materialize the last 3 days instead of 6 hours: an import that arrives late (microscope
+      -- PC offline) was never materialized
+      PERFORM alter_job(j.job_id, config => jsonb_set(j.config, '{start_offset}', '"3 days"'))
+      FROM timescaledb_information.jobs j
+      WHERE j.proc_name = 'policy_refresh_continuous_aggregate'
+        AND j.hypertable_schema = 'events'
+        AND j.hypertable_name IN ('tem_pressure_hourly', 'sem_pressure_hourly');
+
+      -- 6. Update schema version
       UPDATE public.schema_info SET version = 16, updated = NOW();
     END IF;
   END

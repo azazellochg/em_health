@@ -54,7 +54,8 @@ class CaggPolicy:
     interval: str
 
 
-HOURLY = CaggPolicy(start_offset="6 hours", end_offset="1 hour", interval="1 hour")
+# 3 days back: an import that arrives late (microscope PC offline) is still materialized
+HOURLY = CaggPolicy(start_offset="3 days", end_offset="1 hour", interval="1 hour")
 DAILY = CaggPolicy(start_offset="4 days", end_offset="1 day", interval="12 hours")
 # a month bucket is refreshed only once it is complete: cover the last 2 full months
 MONTHLY = CaggPolicy(start_offset="3 months", end_offset="1 day", interval="1 day")
