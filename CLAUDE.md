@@ -69,7 +69,7 @@ ruff check && mypy                                       # lint and type check (
 - `init_db.sql` uses `\i /sql/...` and runs only through psql inside the container.
 - One object per file: caggs live in `sql/events/caggs/`, mviews in `sql/events/mviews/` and plain views in
   `sql/events/views/`, the file name is the object name. They're registered in `db_stats.STATS` with their kind,
-  databases, `deps` and, for caggs, the refresh policy (`HOURLY`/`DAILY`/`MONTHLY`). `deps` are the registered
+  databases, `deps` and, for caggs, the refresh policy (`HOURLY`/`DAILY`). `deps` are the registered
   views the SQL reads from: keep them in sync by hand, no test checks them against the SQL.
   Mviews refresh by a job every `interval` (default `MVIEW_REFRESH_INTERVAL`, 12 h; the `*_ready_states` use
   30 min). `refresh_upstream=True` (the `*_ready_states`) makes the job refresh the mviews the view reads from first,
