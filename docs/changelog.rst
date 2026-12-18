@@ -30,6 +30,7 @@ Version 0.1a14
 * SEM Service info: new Source changes and Aperture strip changes tables, Quickloader loads
 * SEM Productivity: new Quickloader loads per day panel
 * SEM Chamber (renamed from Column): new average cryo stage warm-up and cool-down times (Aquilos)
+* SEM Autoloader, SEM FLM and TEM SemiAutoloader list only the instruments that have these modules
 
 Version 0.1a13
 ^^^^^^^^^^^^^^
