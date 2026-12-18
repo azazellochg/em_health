@@ -25,26 +25,27 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.fibsem_source_replacements AS
         OR (component = 'FEG' AND param_name = 'OperateTimeFEGParameter')
     ),
 
-    -- LATERAL per parameter: TimescaleDB skips compressed batches of other parameters, OFFSET 0 keeps it a LATERAL
+    -- LATERAL per parameter: TimescaleDB skips compressed batches of other parameters. The window runs per
+    -- parameter inside it, newest first like the compressed data: LEAD over time DESC is the previous value
     points AS (
       SELECT
         cp.instrument_id,
         cp.component,
         d.time,
         d.value_num,
-        LAG(d.value_num) OVER (PARTITION BY cp.instrument_id, cp.param_id ORDER BY d.time) AS prev_value
+        d.prev_value
       FROM
         counter_params cp
         CROSS JOIN LATERAL (
           SELECT
             x.time,
-            x.value_num
+            x.value_num,
+            LEAD(x.value_num) OVER (ORDER BY x.time DESC) AS prev_value
           FROM
             events.data x
           WHERE
             x.instrument_id = cp.instrument_id
             AND x.param_id = cp.param_id
-          OFFSET 0
         ) d
     ),
 

@@ -35,51 +35,64 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.sem_beamtime_daily AS
       FROM events.flm_beam_daily
     ),
 
-    -- the periods of each beam, the last day ends now
-    beam_ranges AS (
+    -- the last day ends now
+    days AS (
       SELECT
-        b.instrument_id,
-        b.state,
-        range_agg(tstzrange(s.start_time, s.end_time)) AS ranges
+        b.*,
+        LEAST(INTERVAL '1 day', now() - b.day) AS length,
+        o.ranges && tstzmultirange(tstzrange(b.day, b.day + LEAST(INTERVAL '1 day', now() - b.day))) IS TRUE
+          AS has_off,
+        o.ranges AS off
       FROM
         beam_days b
-        CROSS JOIN LATERAL interpolated_state_periods(
-          b.agg, b.on_state, b.day, LEAST(INTERVAL '1 day', now() - b.day), b.prev_agg
-        ) s
-      GROUP BY
-        b.instrument_id,
-        b.state
-    ),
-
-    -- off periods cut out
-    beam_periods AS (
-      SELECT
-        b.instrument_id,
-        b.state,
-        r
-      FROM
-        beam_ranges b
         LEFT JOIN off_ranges o
           ON o.instrument_id = b.instrument_id
-        CROSS JOIN LATERAL unnest(b.ranges - COALESCE(o.ranges, '{}')) r
+    ),
+
+    day_seconds AS (
+      -- days without an off period: the time in the state from the aggregate
+      SELECT
+        instrument_id,
+        day,
+        state,
+        EXTRACT('EPOCH' FROM interpolated_duration_in(agg, on_state, day, length, prev_agg)) AS seconds
+      FROM
+        days
+      WHERE
+        NOT has_off
+
+      UNION ALL
+
+      -- days with an off period: the state periods with the off periods cut out
+      SELECT
+        d.instrument_id,
+        d.day,
+        d.state,
+        (
+          SELECT EXTRACT('EPOCH' FROM SUM(upper(r) - lower(r)))
+          FROM unnest(
+            (
+              SELECT range_agg(tstzrange(s.start_time, s.end_time))
+              FROM interpolated_state_periods(d.agg, d.on_state, d.day, d.length, d.prev_agg) s
+            ) - d.off
+          ) r
+        )
+      FROM
+        days d
+      WHERE
+        d.has_off
     )
 
-  -- split periods into days
   SELECT
-    p.instrument_id,
-    d.day,
-    p.state,
-    EXTRACT('EPOCH' FROM SUM(LEAST(upper(p.r), d.day + INTERVAL '1 day') - GREATEST(lower(p.r), d.day))) AS seconds
+    instrument_id,
+    day,
+    state,
+    seconds
   FROM
-    beam_periods p
-    CROSS JOIN LATERAL generate_series(time_bucket('1 day', lower(p.r)), upper(p.r), INTERVAL '1 day') AS d(day)
+    day_seconds
   WHERE
-    d.day < upper(p.r)
-  GROUP BY
-    p.instrument_id,
-    d.day,
-    p.state
+    seconds > 0
   ORDER BY
-    p.instrument_id,
-    d.day,
-    p.state
+    instrument_id,
+    day,
+    state

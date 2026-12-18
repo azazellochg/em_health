@@ -100,6 +100,13 @@ ruff check && mypy                                       # lint and type check (
     restart a counter can come back a little lower. Read them from raw data in an mview (`LAG(value_num)`), see
     `fibsem_source_replacements.sql`. Mviews read `events.data` per parameter with the same LATERAL `OFFSET 0`
     pattern as the dashboards.
+  - Mviews are rebuilt in full at every refresh, keep them fast: put `LAG`/`LEAD` over one parameter inside the LATERAL
+    with `ORDER BY time DESC` (the compressed order; `LEAD` is then the previous value) instead of a window over all
+    points, keep only the rows needed before materializing a CTE, collapse dense points (e.g. last value per 10 min
+    step) before merging them with a grid, read sums per day from the state caggs (`interpolated_duration_in`)
+    instead of unnesting their periods, and join `em_off` once per instrument (`range_agg`), not per row.
+    Toolkit aggregates over a whole parameter inside the LATERAL are faster still: `state_agg` + `state_periods`
+    for runs of a state, `heartbeat_agg` + `dead_ranges` for gaps (see `em_off.sql`).
 - At a server start (end of an `em_off` period) the server logs placeholder values before the real ones:
   temperatures of 0 K, `Chamber.StateSC` 0 (Uninitialized), `ColumnTemperatureState` 0 (Undefined, often not
   logged again), FEG UNKNOWN, TEM HT goes Off, Ready, On. Skip those points (`*_fleet_signals`, `sem_ready_states`) or

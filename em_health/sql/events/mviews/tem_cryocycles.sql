@@ -73,8 +73,9 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_cryocycles AS
         MAX(time) AS last_time,
         -- logging step: the average interval between the points of the cycle
         (MAX(time) - MIN(time)) / NULLIF(COUNT(*) - 1, 0) AS step,
-        -- the point after the last point of the cycle
-        (ARRAY_AGG(next_time ORDER BY time DESC))[1] AS next_time
+        -- the point after the last point of the cycle: next_time grows with time, only the last point of the
+        -- counter has none
+        CASE WHEN bool_or(next_time IS NULL) THEN NULL ELSE MAX(next_time) END AS next_time
       FROM
         numbered
       WHERE
@@ -86,49 +87,31 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_cryocycles AS
         cycle_id
     ),
 
-    -- runs of VacuumState conditioning points: from the first one to the next other state
-    vacuum_points AS (
+    -- runs of VacuumState conditioning points, from the first one to the next point in another state: periods
+    -- of a state_agg over the conditioning flag, one per instrument (MATERIALIZED: the LATERAL below would
+    -- recompute it for each cycle)
+    conditioning_runs AS MATERIALIZED (
       SELECT
         p.instrument_id,
-        d.time,
-        LEAD(d.time) OVER w AS next_time,
-        e.member_name IN ('ColumnConditioning', 'Column Conditioning', 'TMPmOnColumn', 'CryoCycle', 'Cryo Cycle',
-                          'CryoCycle_Time', 'CryoCycle_Delay') IS TRUE AS conditioning
+        r.start_time,
+        r.end_time
       FROM
         events.parameters p
         CROSS JOIN LATERAL (
-          SELECT x.time, x.value_num
+          SELECT
+            state_agg(x.time, (e.member_name IN ('ColumnConditioning', 'Column Conditioning', 'TMPmOnColumn',
+                                                 'CryoCycle', 'Cryo Cycle', 'CryoCycle_Time', 'CryoCycle_Delay')
+                               IS TRUE)::INT::BIGINT) AS sa
           FROM events.data x
+            LEFT JOIN events.enum_values e
+              ON e.enum_id = p.enum_id
+              AND e.value = x.value_num
           WHERE x.instrument_id = p.instrument_id
             AND x.param_id = p.param_id
-          OFFSET 0
         ) d
-        LEFT JOIN events.enum_values e
-          ON e.enum_id = p.enum_id
-          AND e.value = d.value_num
+        CROSS JOIN LATERAL state_periods(d.sa, 1::BIGINT) r
       WHERE
         p.param_name = 'VacuumState'
-      WINDOW w AS (PARTITION BY p.instrument_id ORDER BY d.time)
-    ),
-
-    -- MATERIALIZED: the LATERAL below would recompute it for each cycle
-    conditioning_runs AS MATERIALIZED (
-      SELECT
-        instrument_id,
-        MIN(time) AS start_time,
-        MAX(next_time) AS end_time
-      FROM (
-        SELECT
-          *,
-          COUNT(*) FILTER (WHERE NOT conditioning) OVER (PARTITION BY instrument_id ORDER BY time) AS run_id
-        FROM
-          vacuum_points
-      ) v
-      WHERE
-        conditioning
-      GROUP BY
-        instrument_id,
-        run_id
     ),
 
     counter_ends AS (

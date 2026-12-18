@@ -37,28 +37,35 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.aperture_strip_replacements AS
         component
     ),
 
-    -- LATERAL per parameter: TimescaleDB skips compressed batches of other parameters, OFFSET 0 keeps it a LATERAL
-    points AS (
+    -- LATERAL per parameter: TimescaleDB skips compressed batches of other parameters. The window runs per
+    -- parameter inside it, newest first like the compressed data (LEAD over time DESC is the previous value), and
+    -- only the drops are kept
+    drop_points AS (
       SELECT
         sp.instrument_id,
         sp.subsystem,
         sp.component,
         sp.param_id,
         d.time,
-        d.value_num,
-        LAG(d.value_num) OVER (PARTITION BY sp.instrument_id, sp.param_id ORDER BY d.time) AS prev_value
+        d.prev_value
       FROM
         strip_params sp
         CROSS JOIN LATERAL (
-          SELECT
-            x.time,
-            x.value_num
-          FROM
-            events.data x
+          SELECT y.time, y.prev_value
+          FROM (
+            SELECT
+              x.time,
+              x.value_num,
+              LEAD(x.value_num) OVER (ORDER BY x.time DESC) AS prev_value
+            FROM
+              events.data x
+            WHERE
+              x.instrument_id = sp.instrument_id
+              AND x.param_id = sp.param_id
+          ) y
           WHERE
-            x.instrument_id = sp.instrument_id
-            AND x.param_id = sp.param_id
-          OFFSET 0
+            y.prev_value > 0
+            AND y.value_num < y.prev_value / 2
         ) d
     ),
 
@@ -72,10 +79,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.aperture_strip_replacements AS
         prev_value,
         LAG(time) OVER (PARTITION BY instrument_id, subsystem, component ORDER BY time) AS prev_drop_time
       FROM
-        points
-      WHERE
-        prev_value > 0
-        AND value_num < prev_value / 2
+        drop_points
     ),
 
     grouped AS (

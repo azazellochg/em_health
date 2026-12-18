@@ -20,43 +20,63 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ppal_base_daily AS
         lower(param_name) IN ('ppal', 'tmpalstate', 'tmpalspeed', 'taldwr')
     ),
 
+    -- PPal points, one per 10 min step: the last value of the points in (step - 10 min, step]. A grid point takes the
+    -- value of the last PPal point at or before it, which is the last value of the latest step at or before it.
     -- LATERAL per parameter: TimescaleDB skips compressed batches of other parameters, OFFSET 0 keeps it a LATERAL
-    points AS (
+    ppal AS (
+      SELECT
+        p.instrument_id,
+        -- the grid point at or after the point (timestamps have microsecond resolution)
+        time_bucket('10 minutes', d.time - '1 microsecond'::INTERVAL) + '10 minutes'::INTERVAL AS step,
+        last(d.value_num, d.time) AS value_num,
+        MAX(d.time) AS last_time
+      FROM
+        params p
+        CROSS JOIN LATERAL (
+          SELECT x.time, x.value_num
+          FROM events.data x
+          WHERE x.instrument_id = p.instrument_id
+            AND x.param_id = p.param_id
+          OFFSET 0
+        ) d
+      WHERE
+        p.name = 'ppal'
+      GROUP BY
+        1,
+        2
+    ),
+
+    last_ppal AS (
+      SELECT
+        instrument_id,
+        MAX(last_time) AS last_time
+      FROM
+        ppal
+      GROUP BY
+        instrument_id
+    ),
+
+    states AS (
       SELECT
         p.instrument_id,
         p.name,
         d.time,
         d.value_num,
         e.member_name,
-        LEAD(d.time) OVER (PARTITION BY p.instrument_id, p.name ORDER BY d.time) AS next_time
+        d.next_time
       FROM
         params p
         CROSS JOIN LATERAL (
-          SELECT
-            x.time,
-            x.value_num
-          FROM
-            events.data x
-          WHERE
-            x.instrument_id = p.instrument_id
+          SELECT x.time, x.value_num, LAG(x.time) OVER (ORDER BY x.time DESC) AS next_time
+          FROM events.data x
+          WHERE x.instrument_id = p.instrument_id
             AND x.param_id = p.param_id
-          OFFSET 0
         ) d
         LEFT JOIN events.enum_values e
           ON e.enum_id = p.enum_id
           AND e.value = d.value_num
-    ),
-
-    last_ppal AS (
-      SELECT
-        instrument_id,
-        MAX(time) AS last_time
-      FROM
-        points
       WHERE
-        name = 'ppal'
-      GROUP BY
-        instrument_id
+        p.name <> 'ppal'
     ),
 
     -- pump running at speed, cold dewar, server on
@@ -78,12 +98,11 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ppal_base_daily AS
           '{}'::tstzmultirange
         ) AS periods
       FROM
-        points s
+        states s
         JOIN last_ppal l
           ON l.instrument_id = s.instrument_id
       WHERE
-        s.name <> 'ppal'
-        AND s.time <= l.last_time
+        s.time <= l.last_time
       GROUP BY
         s.instrument_id
     ),
@@ -103,8 +122,8 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ppal_base_daily AS
         r.period @> g.time
     ),
 
-    -- grid and PPal points sorted together (a PPal point at a grid time comes first): each grid point takes the value
-    -- of the last PPal point before it
+    -- grid and PPal steps sorted together (a PPal step at a grid time comes first): each grid point takes the value
+    -- of the last PPal step at or before it
     merged AS (
       SELECT
         instrument_id,
@@ -116,9 +135,8 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.tem_ppal_base_daily AS
         SELECT instrument_id, time, NULL::DOUBLE PRECISION AS value_num, TRUE AS is_grid
         FROM grid
         UNION ALL
-        SELECT instrument_id, time, value_num, FALSE
-        FROM points
-        WHERE name = 'ppal'
+        SELECT instrument_id, step, value_num, FALSE
+        FROM ppal
       ) u
     ),
 

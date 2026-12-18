@@ -7,76 +7,83 @@
      at the next point.
    An off period that is still going on at the end of the data ends now. A silence at the end of the data is
    not reported as down: newer data may not have been imported yet.
+   The heartbeat is read once per instrument into a state_agg (off periods: state 0 up to the next other value)
+   and a heartbeat_agg that keeps the server live for 2.5 beats after each point: its dead ranges start 1.5 beats
+   after the first missing beat was due. Dead ranges inside an off period are not reported.
 */
 CREATE MATERIALIZED VIEW IF NOT EXISTS events.em_off AS
   WITH
     beat AS (
-      SELECT make_interval(secs => CASE current_database() WHEN 'tem' THEN 120 ELSE 60 END) AS nominal
+      SELECT
+        make_interval(secs => CASE current_database() WHEN 'tem' THEN 120 ELSE 60 END) AS nominal,
+        '2000-01-01'::TIMESTAMPTZ AS agg_start  -- before any data
     ),
 
     -- data is read per parameter (LATERAL): instrument_id and param_id are then constants for the scan, so
-    -- TimescaleDB skips compressed batches of other parameters (about 10x faster than a join)
+    -- TimescaleDB skips compressed batches of other parameters
     heartbeat AS (
       SELECT
-        d.instrument_id,
-        d.time,
-        d.value_num,
-        LAG(d.value_num) OVER w AS prev_value,
-        LEAD(d.time) OVER w AS next_time
+        p.instrument_id,
+        h.hb,
+        h.sa
       FROM
         events.parameters p
+        CROSS JOIN beat b
         CROSS JOIN LATERAL (
-          SELECT x.instrument_id, x.time, x.value_num
-          FROM events.data x
-          WHERE x.instrument_id = p.instrument_id
+          SELECT
+            heartbeat_agg(x.time, b.agg_start, now() - b.agg_start, 2.5 * b.nominal) AS hb,
+            state_agg(x.time, x.value_num::BIGINT) AS sa
+          FROM
+            events.data x
+          WHERE
+            x.instrument_id = p.instrument_id
             AND x.param_id = p.param_id
-          OFFSET 0
-        ) d
+        ) h
       WHERE
         p.component = 'Server'
         AND p.param_name = 'Value'
-      WINDOW w AS (PARTITION BY d.instrument_id ORDER BY d.time)
     ),
 
-    -- a zero after a non-zero starts a new off period, repeated zeros continue it
-    zeros AS (
+    off AS (
       SELECT
-        instrument_id,
-        time,
-        next_time,
-        COUNT(*) FILTER (WHERE prev_value IS DISTINCT FROM 0)
-          OVER (PARTITION BY instrument_id ORDER BY time) AS period_id
+        h.instrument_id,
+        o.start_time,
+        o.end_time
       FROM
-        heartbeat
-      WHERE
-        value_num = 0
+        heartbeat h
+        CROSS JOIN beat b
+        CROSS JOIN LATERAL interpolated_state_periods(h.sa, 0::BIGINT, b.agg_start, now() - b.agg_start, NULL) o
     )
 
   SELECT
     instrument_id,
-    MIN(time) AS start_time,
-    CASE WHEN bool_or(next_time IS NULL) THEN now() ELSE MAX(next_time) END AS end_time,
+    start_time,
+    end_time,
     'off' AS state
   FROM
-    zeros
-  GROUP BY
-    instrument_id,
-    period_id
+    off
 
   UNION ALL
 
   SELECT
     h.instrument_id,
-    h.time + b.nominal AS start_time,
-    h.next_time AS end_time,
+    g.start - 1.5 * b.nominal AS start_time,
+    g.end AS end_time,
     'down' AS state
   FROM
     heartbeat h
     CROSS JOIN beat b
+    CROSS JOIN LATERAL dead_ranges(h.hb) g
   WHERE
-    h.value_num = 1
-    -- 2 missed beats = 3 intervals; 2.5 leaves room for jitter
-    AND h.next_time - h.time > 2.5 * b.nominal
+    g.start > b.agg_start  -- before the first point
+    AND g.end < now()  -- after the last point
+    AND NOT EXISTS (
+      SELECT
+      FROM off o
+      WHERE o.instrument_id = h.instrument_id
+        AND g.start >= o.start_time
+        AND g.start < o.end_time
+    )
 
   ORDER BY
     instrument_id,

@@ -53,6 +53,16 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.vacuum_state_daily AS
         es.state IN ('cryocycle', 'closed', 'open')
     ),
 
+    off_ranges AS (
+      SELECT
+        instrument_id,
+        range_agg(tstzrange(start_time, end_time)) AS off_ranges
+      FROM
+        events.em_off
+      GROUP BY
+        instrument_id
+    ),
+
     -- cut the server off/down periods (em_off, both states) out of the vacuum periods: a vacuum state is logged
     -- only when it changes, so one period can last days. What remains of it outside em_off is kept.
     cleaned_vacuum AS (
@@ -63,11 +73,8 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.vacuum_state_daily AS
         ve.state
       FROM
         vacuum_events ve
-        CROSS JOIN LATERAL (
-          SELECT range_agg(tstzrange(o.start_time, o.end_time)) AS off_ranges
-          FROM events.em_off o
-          WHERE o.instrument_id = ve.instrument_id AND o.start_time < ve.end_time AND o.end_time > ve.start_time
-        ) o
+        LEFT JOIN off_ranges o
+          ON o.instrument_id = ve.instrument_id
         CROSS JOIN LATERAL unnest(
           tstzmultirange(tstzrange(ve.start_time, ve.end_time)) - COALESCE(o.off_ranges, '{}'::tstzmultirange)
         ) r
