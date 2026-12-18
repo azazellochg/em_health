@@ -8,6 +8,7 @@ Version 0.1a14
 
 * import no longer fails on parameters without an EventName (migration 016)
 * the instrument ``template`` column is dropped (migration 016): dashboards tell instruments apart by the parameters they log. The ``template`` key in instruments.json is no longer needed
+* TimescaleDB telemetry is off (it failed on every run: the image has no CA certificates). Job runs are logged, so refresh durations can be checked in timescaledb_information.job_history
 
 **TEM views**
 
