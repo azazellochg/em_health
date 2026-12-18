@@ -32,24 +32,25 @@
        (Tcartridge), temp_cassette_gripper (Tcassette): K, see the temperature limits below
      - ln2_autoloader: Laldwr (%), as ln2_column
      - ppal: Autoloader.PPal (Pa), time-weighted mean over the time the turbo pump is On (Autoloader.TMPal.State) and
-       above 95 % (Autoloader.TMP) in the 24 h before the last heartbeat (none if it was not). Under 1e-7 caution,
-       under 1e-4 ok, under 5e-4 caution, else warning
-   - Insertables: gis (SystemStatus Insertable_Devices.GIS_Port_*), sputter_coater (Insertable_Devices.Sputter_Coater)
+       above 95 % (Autoloader.TMP) in the 24 h before the last heartbeat (none if it was not). Under 1e-4 ok,
+       under 5e-4 caution, else warning
+   - Insertables: gis (SystemStatus Insertable_Devices.GIS_Port_* and Insertable_Devices.MultiChem_Port_*),
+     sputter_coater (Insertable_Devices.Sputter_Coater)
    - Detectors: detector (SystemStatus Detectors.*)
-   Temperature limits (K): below the minimum warning, from the caution, warning and critical maximum upwards
-   caution, warning, critical. Dewars 75 / 85 / 130 / 140, docker and grippers 75 / 110 / 130 / 140,
-   holder 78 / 90 / 100 / 140.
+   Temperature limits (K): from the caution, warning and critical maximum upwards caution, warning, critical.
+   Dewars 85 / 130 / 140, docker and grippers 110 / 130 / 140, holder 90 / 100 / 140. 0 K is logged at server
+   start and is skipped.
 */
 CREATE VIEW events.sem_fleet_signals AS
   WITH
-    temp_limits (signal, param_name, warn_min, caution_max, warn_max, crit_max) AS (
+    temp_limits (signal, param_name, caution_max, warn_max, crit_max) AS (
       VALUES
-        ('temp_autoloader_dewar', 'taldwr', 75, 85, 130, 140),
-        ('temp_column_dewar', 'tcldwr', 75, 85, 130, 140),
-        ('temp_docker', 'tdocker', 75, 110, 130, 140),
-        ('temp_holder', 'tsample', 78, 90, 100, 140),
-        ('temp_cartridge_gripper', 'tcartridge', 75, 110, 130, 140),
-        ('temp_cassette_gripper', 'tcassette', 75, 110, 130, 140)
+        ('temp_autoloader_dewar', 'taldwr', 85, 130, 140),
+        ('temp_column_dewar', 'tcldwr', 85, 130, 140),
+        ('temp_docker', 'tdocker', 110, 130, 140),
+        ('temp_holder', 'tsample', 90, 100, 140),
+        ('temp_cartridge_gripper', 'tcartridge', 110, 130, 140),
+        ('temp_cassette_gripper', 'tcassette', 110, 130, 140)
     ),
 
     signal_params AS (
@@ -71,7 +72,8 @@ CREATE VIEW events.sem_fleet_signals AS
           WHEN lower(param_name) = 'console.compressed_air' THEN 'compressed_air'
           WHEN lower(param_name) = 'electron_column.optics' THEN 'electron_optics'
           WHEN lower(param_name) = 'ion_column.optics' THEN 'ion_optics'
-          WHEN lower(param_name) LIKE 'insertable\_devices.gis\_port%' THEN 'gis'
+          WHEN (lower(param_name) LIKE 'insertable\_devices.gis\_port%'
+                OR lower(param_name) LIKE 'insertable\_devices.multichem\_port%') THEN 'gis'
           WHEN lower(param_name) = 'insertable_devices.sputter_coater' THEN 'sputter_coater'
           WHEN lower(param_name) LIKE 'detectors.%' THEN 'detector'
           ELSE (SELECT t.signal FROM temp_limits t WHERE t.param_name = lower(p.param_name))
@@ -92,6 +94,7 @@ CREATE VIEW events.sem_fleet_signals AS
                                          'electron_column.optics', 'ion_column.optics',
                                          'insertable_devices.sputter_coater')
                    OR lower(param_name) LIKE 'insertable\_devices.gis\_port%'
+                   OR lower(param_name) LIKE 'insertable\_devices.multichem\_port%'
                    OR lower(param_name) LIKE 'detectors.%'))
         )
     ),
@@ -115,6 +118,8 @@ CREATE VIEW events.sem_fleet_signals AS
           WHERE d.instrument_id = sp.instrument_id
             AND d.param_id = sp.param_id
             AND NOT (sp.signal = 'vacuum' AND d.value_num = 0)
+            -- temperatures log 0 at server start
+            AND NOT (sp.signal LIKE 'temp\_%' AND d.value_num = 0)
           ORDER BY time DESC
           LIMIT 1
         ) d
@@ -331,7 +336,7 @@ CREATE VIEW events.sem_fleet_signals AS
                  ELSE 'ok' END
           WHEN t.signal IS NOT NULL THEN
             CASE WHEN l.value_num >= t.crit_max THEN 'critical'
-                 WHEN l.value_num >= t.warn_max OR l.value_num < t.warn_min THEN 'warning'
+                 WHEN l.value_num >= t.warn_max THEN 'warning'
                  WHEN l.value_num >= t.caution_max THEN 'caution'
                  ELSE 'ok' END
         END AS value_severity
@@ -407,8 +412,7 @@ CREATE VIEW events.sem_fleet_signals AS
         w.end_time AS time,
         pp.value,
         NULL AS label,
-        CASE WHEN pp.value < 1e-7 THEN 'caution'
-             WHEN pp.value < 1e-4 THEN 'ok'
+        CASE WHEN pp.value < 1e-4 THEN 'ok'
              WHEN pp.value < 5e-4 THEN 'caution'
              ELSE 'warning' END AS value_severity
       FROM
@@ -456,16 +460,16 @@ CREATE VIEW events.sem_fleet_signals AS
                           '^(Console|Detectors|Insertable Devices) ', '')
            || ' ' || COALESCE(s.label, 'unknown')
          WHEN s.signal IN ('stage', 'apertures') THEN s.label
-         WHEN s.signal LIKE 'igp_' THEN upper(s.signal)
-         WHEN s.signal = 'ln2_column' THEN 'Column LN2'
-         WHEN s.signal = 'ln2_autoloader' THEN 'Autoloader LN2'
-         WHEN s.signal = 'temp_column_dewar' THEN 'Column dewar temp'
-         WHEN s.signal = 'temp_autoloader_dewar' THEN 'Autoloader dewar temp'
-         WHEN s.signal = 'temp_docker' THEN 'Docker temp'
-         WHEN s.signal = 'temp_holder' THEN 'Holder temp'
-         WHEN s.signal = 'temp_cartridge_gripper' THEN 'Cartridge gripper temp'
-         WHEN s.signal = 'temp_cassette_gripper' THEN 'Cassette gripper temp'
-         WHEN s.signal = 'ppal' THEN 'PPal'
+         WHEN s.signal LIKE 'igp_' THEN upper(s.signal) || ' high P'
+         WHEN s.signal = 'ln2_column' THEN 'Column LN2 low'
+         WHEN s.signal = 'ln2_autoloader' THEN 'AL LN2 low'
+         WHEN s.signal = 'temp_column_dewar' THEN 'Col. dewar high T'
+         WHEN s.signal = 'temp_autoloader_dewar' THEN 'AL dewar high T'
+         WHEN s.signal = 'temp_docker' THEN 'Docker high T'
+         WHEN s.signal = 'temp_holder' THEN 'Holder high T'
+         WHEN s.signal = 'temp_cartridge_gripper' THEN 'CRT arm high T'
+         WHEN s.signal = 'temp_cassette_gripper' THEN 'CST arm high T'
+         WHEN s.signal = 'ppal' THEN 'PPal high P'
          ELSE COALESCE(s.label, 'unknown')
     END AS detail,
     CASE WHEN s.signal = 'last_data' THEN s.value_severity

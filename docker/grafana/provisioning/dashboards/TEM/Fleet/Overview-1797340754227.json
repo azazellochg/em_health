@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "8f2c6a1e-3b7d-4e59-9c40-5d1a7e0b2f63",
-    "generation": 2,
-    "creationTimestamp": "2026-12-01T15:26:16Z",
+    "generation": 10,
+    "creationTimestamp": "2026-12-15T11:14:05Z",
     "labels": {},
     "annotations": {}
   },
@@ -35,7 +35,7 @@
         "spec": {
           "id": 14,
           "title": "Instruments",
-          "description": "Active: active out of all instruments. Warnings, Critical: the total number of warning and critical signals of the selected instruments (latest values, as in the health matrix). An instrument with no data for 2 h counts one critical (Last data), its other signals are unknown",
+          "description": "Caution, warning and critical signals of the selected instruments (the Health matrix below). An instrument with no data for 2 h counts as one critical signal",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -52,7 +52,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- Active: active out of all instruments. Warnings, Critical: the number of warning and critical signals\n-- (tem_fleet_signals, latest values) of the selected instruments, summed over all of them\nSELECT\n  (\n    SELECT\n      COUNT(*) FILTER (\n        WHERE\n          is_active\n      ) || ' / ' || COUNT(*)\n    FROM\n      instruments\n  ) AS \"Active\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'warning'\n  ) AS \"Warnings\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'critical'\n  ) AS \"Critical\"\nFROM\n  tem_fleet_signals s\n  JOIN instruments i ON i.id = s.instrument_id\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\n",
+                        "rawSql": "-- Active: active out of all instruments. Warnings, Critical: the number of warning and critical signals\n-- (tem_fleet_signals, latest values) of the selected instruments, summed over all of them\nSELECT\n  (\n    SELECT\n      COUNT(*) FILTER (\n        WHERE\n          is_active\n      ) || ' / ' || COUNT(*)\n    FROM\n      instruments\n  ) AS \"Active / All\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'caution'\n  ) AS \"Caution\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'warning'\n  ) AS \"Warning\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'critical'\n  ) AS \"Critical\"\nFROM\n  tem_fleet_signals s\n  JOIN instruments i ON i.id = s.instrument_id\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\n",
                         "sql": {
                           "columns": [
                             {
@@ -123,7 +123,7 @@
                     "matcher": {
                       "id": "byName",
                       "scope": "series",
-                      "options": "Warnings"
+                      "options": "Warning"
                     },
                     "properties": [
                       {
@@ -162,6 +162,31 @@
                             },
                             {
                               "color": "red",
+                              "value": 1
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "Caution"
+                    },
+                    "properties": [
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "green",
+                              "value": 0
+                            },
+                            {
+                              "color": "orange",
                               "value": 1
                             }
                           ]
@@ -523,9 +548,7 @@
                   "values": true
                 },
                 "showPercentChange": false,
-                "text": {
-                  "valueSize": 80
-                },
+                "text": {},
                 "textMode": "value_and_name",
                 "wideLayout": false
               },
@@ -556,7 +579,7 @@
         "spec": {
           "id": 6,
           "title": "Health matrix",
-          "description": "Last known values. Data is imported in batches, about every 30 min: when an instrument has not reported for 2 h its cells are grey.",
+          "description": "- Last data: <45 min ok, 2h warn, older is critical. When an instrument has not reported for 2 h all values are grey.\n- Server: OK if TEM running\n- Vacuum state: OK if All Vacuum/ Opened/Closed\n- Source: OK if FEG Operate (or IGPf on for a cold FEG)\n- HT: OK if On\n- Motion: OK if Stage Enabled\n- Column: checks lens T, col. dewar T&LN2, IGPco & IGPcl pressure\n- AL: checks all components T, LN2, PPal\n- Detector availability\n\nTemperature limits (K):\n- caution / warning / critical\n- dewars 85 / 130 / 140\n- docker and grippers 110 / 130 / 140\n- holder 90 / 100 / 140",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -752,7 +775,7 @@
         "spec": {
           "id": 7,
           "title": "Availability",
-          "description": "Acquiring: an EPU or Tomo session. Ready: server on, FEG Operate (or IGPf on for a cold FEG), HT On and All Vacuum. Cryo cycle: column cryo cycle. Failures shorter than 3 min are ignored. Off: controlled server shutdown; no data: missing heartbeat or not imported yet. Refreshed every 30 min.",
+          "description": "- Acquiring: an EPU or Tomo session\n- Ready: server on, FEG Operate (or IGPf on for a cold FEG), HT On and All Vacuum\n- Cryo cycle: column cryo cycle\n- Not ready: server on but a state fails. Ignored: vacuum failures under 10 s, FEG flashing or ramping under 3 min, 5 min after a server start, vacuum 2 min after a cryo cycle, not ready periods under 30 s\n- Off: controlled server shutdown; no data: missing heartbeat or not imported yet. \n\nRefreshed every 30 min.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -878,7 +901,7 @@
         "spec": {
           "id": 8,
           "title": "${instrument:text}",
-          "description": "Ready (including acquiring and cryo cycles) as % of the time with data: no data periods are not counted",
+          "description": "Ready (including acquiring and cryo cycles) as % of the time with data. No data periods are not counted",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -992,7 +1015,7 @@
         "spec": {
           "id": 9,
           "title": "Downtime",
-          "description": "Not ready periods of at least 5 min with the states that failed during them",
+          "description": "Not ready periods (server is on but a condition fails) of at least 30 s. State categories: Vacuum, Source, HT",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1009,7 +1032,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- not ready periods of at least 5 min\nSELECT\n  i.name AS \"Instrument\",\n  r.start_time AS \"Start\",\n  r.end_time AS \"End\",\n  EXTRACT(EPOCH FROM r.end_time - r.start_time) AS \"Duration\",\n  r.reason AS \"Failing states\"\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n  AND r.state = 'not ready'\n  AND r.end_time - r.start_time >= '5 minutes'::INTERVAL\n  AND r.start_time < $__timeTo()\n  AND r.end_time > $__timeFrom()\nORDER BY r.start_time DESC\n",
+                        "rawSql": "-- not ready periods of at least 30 s\nSELECT\n  i.name AS \"Instrument\",\n  r.start_time AS \"Start\",\n  r.end_time AS \"End\",\n  EXTRACT(EPOCH FROM r.end_time - r.start_time) AS \"Duration\",\n  r.reason AS \"Failing states\"\nFROM tem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n  AND r.state = 'not ready'\n  AND r.start_time < $__timeTo()\n  AND r.end_time > $__timeFrom()\nORDER BY r.start_time DESC\n",
                         "sql": {
                           "columns": [
                             {
@@ -1354,7 +1377,7 @@
     ],
     "timeSettings": {
       "timezone": "Europe/London",
-      "from": "now-7d",
+      "from": "now-30d",
       "to": "now",
       "autoRefresh": "15m",
       "autoRefreshIntervals": [

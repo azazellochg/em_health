@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0330-47fd-94a8-6855b3f44893",
-    "generation": 5,
-    "creationTimestamp": "2026-12-10T14:16:12Z",
+    "generation": 10,
+    "creationTimestamp": "2026-12-14T12:59:14Z",
     "labels": {},
     "annotations": {}
   },
@@ -140,7 +140,7 @@
         "spec": {
           "id": 30,
           "title": "Total loads",
-          "description": "",
+          "description": "Autoloader cartridges and cassettes: the lifetime load counters. Quickloader: the loads detected from the Quickloader pressure since the start of the data (approximate, see Productivity Quickloader loads per day)",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -161,7 +161,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- latest lifetime load counters: autoloader cartridges and cassettes\nSELECT\n  i.name AS \"Instrument\",\n  MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCartridgeCounter') AS \"Cartridges\",\n  MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCassetteCounter') AS \"Cassettes\"\nFROM\n  instruments i\n  JOIN parameters p ON p.instrument_id = i.id\n  AND p.param_name IN ('LoadCartridgeCounter', 'LoadCassetteCounter')\n  CROSS JOIN LATERAL (\n    SELECT\n      d.value_num\n    FROM\n      data d\n    WHERE\n      d.instrument_id = i.id\n      AND d.param_id = p.param_id\n    ORDER BY\n      d.time DESC\n    LIMIT\n      1\n  ) d\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nGROUP BY\n  i.name\nORDER BY\n  i.name\n",
+                        "rawSql": "-- latest lifetime load counters: autoloader cartridges and cassettes. Quickloader: the loads detected since the\n-- start of the data (sem_quickloader_loads), instruments with a Quickloader gauge\nSELECT\n  i.name AS \"Instrument\",\n  c.cartridges AS \"Cartridges\",\n  c.cassettes AS \"Cassettes\",\n  q.loads AS \"Quickloader\"\nFROM\n  instruments i\n  LEFT JOIN LATERAL (\n    SELECT\n      MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCartridgeCounter') AS cartridges,\n      MAX(d.value_num) FILTER (WHERE p.param_name = 'LoadCassetteCounter') AS cassettes\n    FROM\n      parameters p\n      CROSS JOIN LATERAL (\n        SELECT\n          d.value_num\n        FROM\n          data d\n        WHERE\n          d.instrument_id = i.id\n          AND d.param_id = p.param_id\n        ORDER BY\n          d.time DESC\n        LIMIT\n          1\n      ) d\n    WHERE\n      p.instrument_id = i.id\n      AND p.param_name IN ('LoadCartridgeCounter', 'LoadCassetteCounter')\n  ) c ON TRUE\n  LEFT JOIN LATERAL (\n    SELECT\n      (SELECT COUNT(*) FROM sem_quickloader_loads l WHERE l.instrument_id = i.id) AS loads\n    FROM\n      parameters p\n    WHERE\n      p.instrument_id = i.id\n      AND p.param_name = 'Quickloader.QLG'\n  ) q ON TRUE\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\n  AND (c.cartridges IS NOT NULL OR c.cassettes IS NOT NULL OR q.loads IS NOT NULL)\nORDER BY\n  i.name\n",
                         "sql": {
                           "columns": [
                             {
@@ -498,6 +498,238 @@
             }
           }
         }
+      },
+      "panel-39": {
+        "kind": "Panel",
+        "spec": {
+          "id": 39,
+          "title": "Source changes",
+          "description": "",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "dataset": "sem",
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "-- FIB and FEG source changes (fibsem_source_replacements: the source age counter dropped to 0 or below half), newest\n-- first. Age: the age counter of the replaced source just before the change. Heats: the heatings of the replaced LMIS\n-- (empty for FEG and plasma sources, and without a heat counter if the source was installed before the data starts)\nSELECT\n  i.name AS \"Instrument\",\n  r.component AS \"Source\",\n  r.replaced_at AS \"Replaced\",\n  r.age_at_replacement / 3600.0 AS \"Age (h)\",\n  r.heats_at_replacement AS \"Heats\"\nFROM\n  fibsem_source_replacements r\n  JOIN instruments i ON i.id = r.instrument_id\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nORDER BY\n  r.replaced_at DESC\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "table",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "cellHeight": "sm",
+                "enablePagination": true,
+                "showHeader": true,
+                "zebraStriping": false
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "decimals": 0,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "custom": {
+                    "align": "center",
+                    "cellOptions": {
+                      "type": "auto"
+                    },
+                    "footer": {
+                      "reducers": []
+                    },
+                    "inspect": false
+                  }
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "Replaced"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "time:DD-MM-YYYY"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "panel-40": {
+        "kind": "Panel",
+        "spec": {
+          "id": 40,
+          "title": "Aperture strip changes",
+          "description": "",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "dataset": "sem",
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "-- aperture strip replacements (aperture_strip_replacements: at least half of the strip's erosion counters dropped\n-- to 0 or below half within 10 min), newest first. Max erosion: the erosion time of the most used aperture just\n-- before the replacement\nSELECT\n  i.name AS \"Instrument\",\n  CASE r.subsystem\n    WHEN 'AvaBaa' THEN 'FIB BAA'\n    WHEN 'AvaBda' THEN 'FIB BDA'\n    WHEN 'AvaFib' THEN 'FIB'\n    WHEN 'AvaSem' THEN 'SEM'\n    ELSE r.subsystem\n  END AS \"Strip\",\n  r.replaced_at AS \"Replaced\",\n  r.max_erosion_time / 3600.0 AS \"Max erosion (h)\"\nFROM\n  aperture_strip_replacements r\n  JOIN instruments i ON i.id = r.instrument_id\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\nORDER BY\n  r.replaced_at DESC\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "table",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "cellHeight": "sm",
+                "enablePagination": true,
+                "showHeader": true,
+                "zebraStriping": false
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "decimals": 0,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "custom": {
+                    "align": "center",
+                    "cellOptions": {
+                      "type": "auto"
+                    },
+                    "footer": {
+                      "reducers": []
+                    },
+                    "inspect": false
+                  }
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "Replaced"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "time:DD-MM-YYYY"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
       }
     },
     "layout": {
@@ -550,6 +782,32 @@
                         "element": {
                           "kind": "ElementReference",
                           "name": "panel-32"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 0,
+                        "y": 6,
+                        "width": 12,
+                        "height": 9,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-39"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 12,
+                        "y": 6,
+                        "width": 12,
+                        "height": 9,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-40"
                         }
                       }
                     }
@@ -684,9 +942,9 @@
             "spec": {
               "editorMode": "code",
               "format": "table",
-              "query": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
+              "query": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
               "rawQuery": true,
-              "rawSql": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
+              "rawSql": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
               "refId": "SQLVariableQueryEditor-VariableQuery",
               "sql": {
                 "columns": [
@@ -714,7 +972,7 @@
           "regex": "",
           "regexApplyTo": "value",
           "sort": "alphabeticalAsc",
-          "definition": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
+          "definition": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
           "options": [],
           "multi": true,
           "includeAll": true,

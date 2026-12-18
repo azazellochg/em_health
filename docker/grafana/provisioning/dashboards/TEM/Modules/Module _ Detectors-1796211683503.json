@@ -87,7 +87,7 @@
         "spec": {
           "id": 12,
           "title": "Projection vacuum",
-          "description": "",
+          "description": "Projection vacuum pressure (CCGp, PPm on Talos, PIRco on Tundra) while the VacuumState is All Vacuum (column valves or liners opened or closed), between 0 Pa and 80000 Pa (room pressure)",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -104,7 +104,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "-- Step 1: Decide pressure param name\nWITH selected_param_name AS (\n  SELECT\n    CASE\n      WHEN template = 'tundra' THEN 'PIRcoPressure'\n      WHEN template = 'talos' THEN 'PPmPressure'\n      ELSE 'CCGpPressure'\n    END AS param_name\n  FROM instruments\n  WHERE id = $instrument\n),\n\n-- Step 3: Get param_id for selected pressure parameter\nmatching_param AS (\n  SELECT param_id\n  FROM parameters p\n  JOIN selected_param_name s ON p.param_name = s.param_name\n  WHERE p.instrument_id = $instrument\n)\n\n-- Final: Fetch pressure time series\nSELECT\n  time,\n  value AS pressure\nFROM unnest((\n  SELECT lttb(\n    time,\n    value_num,\n    2 * (($__to - $__from) / $__interval_ms)::int\n  )\n  FROM data\n  WHERE instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM matching_param)\n    AND $__timeFilter(time)\n))\nORDER BY 1;\n",
+                        "rawSql": "-- Projection vacuum pressure (CCGp on Krios, PIRco on Tundra, PPm on Glacios), only while the VacuumState is All Vacuum (column\n-- valves or liners opened or closed) and between 0 Pa and 80000 Pa (room pressure). Each pressure sample takes the\n-- VacuumState of the last state point before it (the state is logged only on changes)\n-- The gauge is chosen by which one the instrument logs: CCGp (Krios only), else PIRco (Tundra only; the Tundra also\n-- logs PPm), else PPm\nWITH pressure_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name IN ('CCGpPressure', 'PIRcoPressure', 'PPmPressure')\n  ORDER BY\n    array_position(ARRAY['CCGpPressure', 'PIRcoPressure', 'PPmPressure'], param_name)\n  LIMIT 1\n),\n\nstate_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'VacuumState'\n),\n\n-- state points in the range and the last one before it, then the pressure samples\npoints AS (\n  (\n    SELECT\n      time,\n      value_num AS state,\n      NULL::DOUBLE PRECISION AS pressure\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num,\n    NULL\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n\n  UNION ALL\n\n  SELECT\n    time,\n    NULL,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM pressure_param)\n    AND $__timeFilter(time)\n),\n\n-- number the state runs: each pressure sample falls in the run of the last state point\nruns AS (\n  SELECT\n    time,\n    state,\n    pressure,\n    COUNT(state) OVER (ORDER BY time, state IS NULL) AS run\n  FROM\n    points\n),\n\nsamples AS (\n  SELECT\n    time,\n    pressure,\n    MAX(state) OVER (PARTITION BY run) AS state\n  FROM\n    runs\n),\n\nvalid AS (\n  SELECT\n    s.time,\n    s.pressure\n  FROM\n    samples s\n  WHERE\n    s.pressure BETWEEN 0 AND 80000\n    AND s.state IN (\n      SELECT\n        ev.value\n      FROM\n        enum_values ev\n        JOIN state_param sp ON sp.enum_id = ev.enum_id\n      WHERE\n        ev.member_name IN ('All Vacuum [Closed]', 'AllVacuumColumnValvesClosed', 'AllVacuum_LinersClosed',\n                           'All Vacuum [Opened]', 'AllVacuumColumnValvesOpened', 'AllVacuum_LinersOpened')\n    )\n)\n\nSELECT\n  time,\n  value AS pressure\nFROM unnest((\n  SELECT\n    lttb(time, pressure, 2 * (($__to - $__from) / $__interval_ms)::int)\n  FROM\n    valid\n))\nORDER BY\n  1;\n",
                         "sql": {
                           "columns": [
                             {
@@ -970,7 +970,7 @@
         "spec": {
           "id": 3,
           "title": "Sensor temperature",
-          "description": "",
+          "description": "Camera sensor temperatures while the VacuumState is All Vacuum (column valves or liners opened or closed). 0 K values are dropped",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -987,7 +987,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "WITH matching_params AS (\n  SELECT\n    param_id,\n    component\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'SensorTemperature'\n    AND display_name = 'Sensor temperature'\n)\nSELECT\n  time_bucket(INTERVAL '$__interval', v.time) AS time,\n  p.component,\n  AVG(v.value_num - 273.15) AS temperature\nFROM\n  matching_params p\n  CROSS JOIN LATERAL (\n    SELECT\n      v.*\n    FROM\n      data v\n    WHERE\n      v.param_id = p.param_id\n      AND v.instrument_id = $instrument\n      AND $__timeFilter(v.time)\n      AND v.value_num != 0 -- filter bad values early\n    OFFSET 0\n  ) v\nGROUP BY\n  1,\n  p.component\nORDER BY\n  time;",
+                        "rawSql": "-- Camera sensor temperatures, only while the VacuumState is All Vacuum (column valves or liners opened or closed),\n-- 0 K values dropped. Each temperature sample takes the VacuumState of the last state point before it (the state is\n-- logged only on changes)\nWITH temperature_params AS (\n  SELECT\n    param_id,\n    component\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'SensorTemperature'\n    AND display_name = 'Sensor temperature'\n),\n\nstate_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'VacuumState'\n),\n\n-- state points in the range and the last one before it, then the temperature samples\npoints AS (\n  (\n    SELECT\n      time,\n      NULL::TEXT AS component,\n      value_num AS state,\n      NULL::DOUBLE PRECISION AS temperature\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    NULL,\n    value_num,\n    NULL\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n\n  UNION ALL\n\n  SELECT\n    d.time,\n    t.component,\n    NULL,\n    d.value_num\n  FROM\n    temperature_params t\n    CROSS JOIN LATERAL (\n      SELECT\n        time,\n        value_num\n      FROM\n        data\n      WHERE\n        instrument_id = $instrument\n        AND param_id = t.param_id\n        AND $__timeFilter(time)\n        AND value_num != 0 -- 0 K is a bad value\n      OFFSET 0\n    ) d\n),\n\n-- number the state runs: each temperature sample falls in the run of the last state point\nruns AS (\n  SELECT\n    time,\n    component,\n    state,\n    temperature,\n    COUNT(state) OVER (ORDER BY time, state IS NULL) AS run\n  FROM\n    points\n),\n\nsamples AS (\n  SELECT\n    time,\n    component,\n    temperature,\n    MAX(state) OVER (PARTITION BY run) AS state\n  FROM\n    runs\n)\n\nSELECT\n  time_bucket(INTERVAL '$__interval', s.time) AS time,\n  s.component,\n  AVG(s.temperature - 273.15) AS temperature\nFROM\n  samples s\nWHERE\n  s.temperature IS NOT NULL\n  AND s.state IN (\n    SELECT\n      ev.value\n    FROM\n      enum_values ev\n      JOIN state_param sp ON sp.enum_id = ev.enum_id\n    WHERE\n      ev.member_name IN ('All Vacuum [Closed]', 'AllVacuumColumnValvesClosed', 'AllVacuum_LinersClosed',\n                         'All Vacuum [Opened]', 'AllVacuumColumnValvesOpened', 'AllVacuum_LinersOpened')\n  )\nGROUP BY\n  1,\n  2\nORDER BY\n  1;\n",
                         "sql": {
                           "columns": [
                             {
@@ -1338,13 +1338,13 @@
             "group": "grafana-postgresql-datasource",
             "version": "v0",
             "spec": {
-              "__legacyStringValue": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n"
+              "__legacyStringValue": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n"
             }
           },
           "regex": "",
           "regexApplyTo": "value",
           "sort": "alphabeticalAsc",
-          "definition": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
+          "definition": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
           "options": [],
           "multi": false,
           "includeAll": false,

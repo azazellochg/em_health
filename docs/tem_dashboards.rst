@@ -27,7 +27,9 @@ logs most parameters only when they change, so the values are the last known one
   or Tomo session. Ready means server on, FEG Operate (or IGPf on for a cold FEG), HT On and All Vacuum
 - Uptime: ready time (including acquiring and cryo cycles) as % of the time with data, one gauge per instrument,
   and a pie chart per instrument with the time in each state
-- Downtime: the not ready periods of at least 5 min with the states that failed
+- Downtime: the not ready periods of at least 30 s with the states that failed. Ignored: vacuum failures under
+  10 s, FEG flashing or ramping under 3 min, all states for 5 min after a server start and the vacuum for 2 min
+  after a cryo cycle
 - Autoloader counters: cartridge and cassette loads per day and in total in the time range
 
 .. image:: /_static/tem/dash-overview.png
@@ -88,7 +90,7 @@ Vacuum and temperatures of one instrument:
 
 - Beam time: bar chart based on the vacuum state of the instrument
 - Autoloader and column temperatures
-- IGPcl and IGPco pressure
+- IGPcl and IGPco pressure: hourly and daily median while the vacuum is All Vacuum
 - PPal base pressure (daily median), as in the Autoloader dashboard
 
 .. image:: /_static/tem/dash-vacuum-temp.png
@@ -120,7 +122,7 @@ This view displays:
 - Column cryo cycle duration and time between LN refills
 - Optics board firmware errors and board status
 - Lens temperatures (1-hour and 24-hour median) and stability (12-hour max-min difference)
-- Column IGPs vacuum levels, states and lifetime
+- Column IGPs vacuum levels (hourly and daily median while the vacuum is All Vacuum), states and lifetime
 - TMP errors
 
 .. image:: /_static/tem/dash-column.png
@@ -133,10 +135,11 @@ This dashboard monitors:
 - Overall status for each camera
 - CSU disconnects and GMS errors
 - Energy filter and slit status
-- Projection vacuum (PIRco on Tundra, PPm on Talos and CCGp on Krios systems)
+- Projection vacuum (PIRco on Tundra, PPm on Talos and CCGp on Krios systems) while the vacuum is All Vacuum,
+  between 0 and 80000 Pa
 - Screen current
 - Dark current: screen current while the screen is down and the column valves are closed
-- Sensor temperature for each camera
+- Sensor temperature for each camera while the vacuum is All Vacuum, 0 K values dropped
 
 .. image:: /_static/tem/dash-detectors.png
 
@@ -175,12 +178,12 @@ Source
 Various parameters for FEG and HT are being monitored:
 
 - FEG operate time, warm/cold start counts and states
-- IGPf operate time and current
+- IGPf operate time and current (hourly and daily median while the FEG is Operate)
 - FEG emission current and vessel temperature
-- IGPa pressure
+- IGPa pressure (hourly and daily median while the FEG is Operate)
 - HT tank errors and interlocks
-- HT emission (dark current)
-- HT emission vs voltage
+- HT emission (dark current): the latest value
+- Emission spikes: HT emission current and setting voltage, threshold 6 µA
 - SF6 pressure
 
 For C-FEG we do track extra parameters:

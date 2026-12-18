@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "4395e67b-0345-47fd-94a8-684457567800",
-    "generation": 11,
-    "creationTimestamp": "2026-12-08T13:40:10Z",
+    "generation": 6,
+    "creationTimestamp": "2026-12-17T11:28:07Z",
     "labels": {},
     "annotations": {}
   },
@@ -75,12 +75,66 @@
           "iconColor": "red",
           "name": "SEM off",
           "filter": {
+            "exclude": false,
             "ids": [
               9,
               27,
               28,
               29,
-              30
+              30,
+              39,
+              40
+            ]
+          }
+        }
+      },
+      {
+        "kind": "AnnotationQuery",
+        "spec": {
+          "query": {
+            "kind": "DataQuery",
+            "group": "grafana-postgresql-datasource",
+            "version": "v0",
+            "datasource": {
+              "name": "${sourceSEM}"
+            },
+            "spec": {
+              "editorMode": "code",
+              "format": "table",
+              "rawQuery": true,
+              "rawSql": "-- LMIS heatings: increments of the heat counter (Total Source Lifetime Heats) if the instrument logs it, otherwise\n-- each Heat step of the FIB Internal State (a Heat less than 30 min after the previous one is the same heating)\nWITH heat_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'TotalLifetimeHeatsParameter'\n),\n\nstate_param AS (\n  SELECT\n    p.param_id,\n    ev.value AS heat\n  FROM\n    parameters p\n    JOIN enum_values ev ON ev.enum_id = p.enum_id\n  WHERE\n    p.instrument_id = $instrument\n    AND p.component = 'FIB'\n    AND p.param_name = 'SteadfastInternalStateFIBParameter'\n    AND ev.member_name = 'Heat'\n    AND NOT EXISTS (SELECT 1 FROM heat_param)\n),\n\n-- points from 30 min before the range (to merge the Heat steps of one heating) and the last one before\npoints AS (\n  SELECT\n    p.param_id,\n    d.time,\n    d.value_num\n  FROM\n    (SELECT param_id FROM heat_param UNION ALL SELECT param_id FROM state_param) p\n    CROSS JOIN LATERAL (\n      (\n        SELECT\n          time,\n          value_num\n        FROM\n          data\n        WHERE\n          instrument_id = $instrument\n          AND param_id = p.param_id\n          AND time < $__timeFrom()::TIMESTAMPTZ - INTERVAL '30 minutes'\n        ORDER BY\n          time DESC\n        LIMIT 1\n      )\n\n      UNION ALL\n\n      SELECT\n        time,\n        value_num\n      FROM\n        data\n      WHERE\n        instrument_id = $instrument\n        AND param_id = p.param_id\n        AND time >= $__timeFrom()::TIMESTAMPTZ - INTERVAL '30 minutes'\n        AND time <= $__timeTo()\n    ) d\n),\n\nchanges AS (\n  SELECT\n    param_id,\n    time,\n    value_num,\n    LAG(value_num) OVER (PARTITION BY param_id ORDER BY time) AS prev_value\n  FROM\n    points\n),\n\nheat_steps AS (\n  SELECT\n    time,\n    LAG(time) OVER (ORDER BY time) AS prev_time\n  FROM\n    changes\n  WHERE\n    param_id = (SELECT param_id FROM state_param)\n    AND value_num = (SELECT heat FROM state_param)\n    AND prev_value IS DISTINCT FROM value_num\n)\n\nSELECT\n  time,\n  'LMIS heat ' || value_num::INT AS text\nFROM\n  changes\nWHERE\n  param_id = (SELECT param_id FROM heat_param)\n  AND value_num > prev_value\n  AND $__timeFilter(time)\n\nUNION ALL\n\nSELECT\n  time,\n  'LMIS heat' AS text\nFROM\n  heat_steps\nWHERE\n  (prev_time IS NULL OR time >= prev_time + INTERVAL '30 minutes')\n  AND $__timeFilter(time)\n\nORDER BY\n  time\n",
+              "refId": "Anno",
+              "sql": {
+                "columns": [
+                  {
+                    "parameters": [],
+                    "type": "function"
+                  }
+                ],
+                "groupBy": [
+                  {
+                    "property": {
+                      "type": "string"
+                    },
+                    "type": "groupBy"
+                  }
+                ],
+                "limit": 50
+              }
+            },
+            "labels": {
+              "grafana.app/export-label": "grafana-postgresql-datasource-1",
+              "grafana.app/export-datasource-name": "${sourceSEM}"
+            }
+          },
+          "enable": true,
+          "hide": false,
+          "iconColor": "orange",
+          "name": "LMIS heating",
+          "filter": {
+            "ids": [
+              34,
+              44
             ]
           }
         }
@@ -94,7 +148,7 @@
         "spec": {
           "id": 27,
           "title": "IGP1 pressure",
-          "description": "",
+          "description": "Hourly and daily median of the E-column IGP1 pressure over the hours when the mid-section was Pumped (E-Column.MidSectionState) the whole hour: hours with Unknown, Uninitialized or a vent are left out",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -114,7 +168,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  hour AS time,\n  param_name,\n  mean_value AS \"1-hour average\"\nFROM sem_pressure_hourly\nWHERE\n  instrument_id = $instrument\n  AND param_name = 'E-Column.IGP1'\n  AND $__timeFilter(hour)\nORDER BY hour",
+                        "rawSql": "-- E-Column.IGP1 median per hour (sem_pressure_hourly) over the hours when the E-column mid-section was Pumped the\n-- whole hour (E-Column.MidSectionState): hours with Unknown, Uninitialized or a vent are left out, the gauge reads\n-- spikes or a fixed low value then. The state is logged only on changes: a period lasts until the next state point\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'E-Column.MidSectionState'\n),\n\npumped AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name = 'Pumped'\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods when the mid-section was not Pumped\nnot_pumped AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num IS DISTINCT FROM (SELECT value FROM pumped)\n)\n\nSELECT\n  time_bucket('1 hour', h.hour) AS time,\n  'E-Column.IGP1' AS param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) AS \"1-hour median\"\nFROM\n  sem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name = 'E-Column.IGP1'\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_pumped) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1\nORDER BY\n  1\n",
                         "sql": {
                           "columns": [
                             {
@@ -156,7 +210,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  day AS time,\n  param_name,\n  mean_value AS \"24-hour average\"\nFROM sem_pressure_daily\nWHERE\n  instrument_id = $instrument\n  AND param_name = 'E-Column.IGP1'\n  AND $__timeFilter(day)\nORDER BY day",
+                        "rawSql": "-- E-Column.IGP1 median per day (sem_pressure_hourly) over the hours when the E-column mid-section was Pumped the\n-- whole hour (E-Column.MidSectionState): hours with Unknown, Uninitialized or a vent are left out, the gauge reads\n-- spikes or a fixed low value then. The state is logged only on changes: a period lasts until the next state point\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'E-Column.MidSectionState'\n),\n\npumped AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name = 'Pumped'\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods when the mid-section was not Pumped\nnot_pumped AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num IS DISTINCT FROM (SELECT value FROM pumped)\n)\n\nSELECT\n  time_bucket('1 day', h.hour) AS time,\n  'E-Column.IGP1' AS param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) AS \"24-hour median\"\nFROM\n  sem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name = 'E-Column.IGP1'\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_pumped) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1\nORDER BY\n  1\n",
                         "sql": {
                           "columns": [
                             {
@@ -288,7 +342,7 @@
         "spec": {
           "id": 29,
           "title": "IGP3 pressure",
-          "description": "",
+          "description": "Hourly and daily median of the I-column IGP3 pressure over the hours when the I-column was Pumped (I-Column.State) the whole hour: hours with Unknown, Uninitialized or a vent are left out",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -308,7 +362,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  hour AS time,\n  param_name,\n  mean_value AS \"1-hour average\"\nFROM sem_pressure_hourly\nWHERE\n  instrument_id = $instrument\n  AND param_name IN ('IGP3Parameter', 'I-Column.IGP3')\n  AND $__timeFilter(hour)\nORDER BY hour",
+                        "rawSql": "-- IGP3 median per hour (sem_pressure_hourly) over the hours when the I-column was Pumped the whole hour\n-- (I-Column.State): hours with Unknown, Uninitialized or a vent are left out. The state is logged only on changes: a\n-- period lasts until the next state point. Instruments without the I-column state keep all hours\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'I-Column.State'\n),\n\npumped AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name = 'Pumped'\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods when the I-column was not Pumped\nnot_pumped AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num IS DISTINCT FROM (SELECT value FROM pumped)\n)\n\nSELECT\n  time_bucket('1 hour', h.hour) AS time,\n  h.param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) AS \"1-hour median\"\nFROM\n  sem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name IN ('IGP3Parameter', 'I-Column.IGP3')\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_pumped) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1,\n  2\nORDER BY\n  1\n",
                         "sql": {
                           "columns": [
                             {
@@ -350,7 +404,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  day AS time,\n  param_name,\n  mean_value AS \"24-hour average\"\nFROM sem_pressure_daily\nWHERE\n  instrument_id = $instrument\n  AND param_name IN ('IGP3Parameter', 'I-Column.IGP3')\n  AND $__timeFilter(day)\nORDER BY day",
+                        "rawSql": "-- IGP3 median per day (sem_pressure_hourly) over the hours when the I-column was Pumped the whole hour\n-- (I-Column.State): hours with Unknown, Uninitialized or a vent are left out. The state is logged only on changes: a\n-- period lasts until the next state point. Instruments without the I-column state keep all hours\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'I-Column.State'\n),\n\npumped AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name = 'Pumped'\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods when the I-column was not Pumped\nnot_pumped AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num IS DISTINCT FROM (SELECT value FROM pumped)\n)\n\nSELECT\n  time_bucket('1 day', h.hour) AS time,\n  h.param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) AS \"24-hour median\"\nFROM\n  sem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name IN ('IGP3Parameter', 'I-Column.IGP3')\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_pumped) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1,\n  2\nORDER BY\n  1\n",
                         "sql": {
                           "columns": [
                             {
@@ -770,7 +824,7 @@
         "spec": {
           "id": 34,
           "title": "LMIS emission current",
-          "description": "",
+          "description": "Hourly average of the LMIS emission current while the FIB External State is Maintain",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -790,7 +844,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "WITH matching_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'EmissionFIBParameter'\n)\n\nSELECT\n  time,\n  value\nFROM unnest((\n  SELECT lttb(\n    time,\n    value_num,\n    2 * (($__to - $__from) / $__interval_ms)::int\n  )\n  FROM data\n  WHERE instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM matching_param)\n    AND $__timeFilter(time)\n))\nORDER BY 1;\n",
+                        "rawSql": "-- LMIS emission current averaged per hour, only while the FIB External State is Maintain. Each emission sample\n-- takes the External State of the last state point before it (the state is logged only on changes)\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'ExternalStateFIBParameter'\n),\n\nemission_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'EmissionFIBParameter'\n),\n\n-- state points in the range and the last one before it, then the emission samples\npoints AS (\n  (\n    SELECT\n      time,\n      value_num AS state,\n      NULL::DOUBLE PRECISION AS emission\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num,\n    NULL\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n\n  UNION ALL\n\n  SELECT\n    time,\n    NULL,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM emission_param)\n    AND $__timeFilter(time)\n),\n\n-- number the state runs: each emission sample falls in the run of the last state point\nruns AS (\n  SELECT\n    time,\n    state,\n    emission,\n    COUNT(state) OVER (ORDER BY time, state IS NULL) AS run\n  FROM\n    points\n),\n\nsamples AS (\n  SELECT\n    time,\n    emission,\n    MAX(state) OVER (PARTITION BY run) AS state\n  FROM\n    runs\n)\n\nSELECT\n  time_bucket('1 hour', time) AS time,\n  AVG(emission) AS value\nFROM\n  samples\nWHERE\n  emission IS NOT NULL\n  AND state = (\n    SELECT\n      ev.value\n    FROM\n      enum_values ev\n      JOIN state_param sp ON sp.enum_id = ev.enum_id\n    WHERE\n      ev.member_name = 'Maintain'\n  )\nGROUP BY\n  1\nORDER BY\n  1;\n",
                         "sql": {
                           "columns": [
                             {
@@ -844,6 +898,7 @@
               "fieldConfig": {
                 "defaults": {
                   "unit": "amp",
+                  "decimals": 1,
                   "thresholds": {
                     "mode": "absolute",
                     "steps": [
@@ -915,7 +970,7 @@
         "spec": {
           "id": 35,
           "title": "LMIS heat cycles",
-          "description": "",
+          "description": "Heatings of the current LMIS: the heat counter, or the Heat steps of the FIB Internal State since the last source replacement on instruments without the counter. Unknown if the source was installed before the data starts",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -935,7 +990,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- An instrument logs one of the two counters: the latest point of either\nSELECT d.value_num\nFROM\n  parameters p\n  CROSS JOIN LATERAL (\n    SELECT time, value_num\n    FROM data\n    WHERE instrument_id = $instrument\n      AND param_id = p.param_id\n    ORDER BY time DESC\n    LIMIT 1\n  ) d\nWHERE p.instrument_id = $instrument\n  AND p.component = 'FIB'\n  AND p.param_name = 'TotalLifetimeHeatsParameter'\nORDER BY d.time DESC\nLIMIT 1\n",
+                        "rawSql": "-- Heatings of the current LMIS: the latest value of the heat counter (Total Source Lifetime Heats) if the instrument\n-- logs it, otherwise the Heat steps of the FIB Internal State since the last source replacement (a Heat less than\n-- 30 min after the previous one is the same heating). Unknown without a replacement in the data (the source was\n-- installed before the data starts) and without either parameter (plasma FIB)\nWITH heat_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'TotalLifetimeHeatsParameter'\n),\n\ncounter AS (\n  SELECT\n    d.value_num\n  FROM\n    heat_param p\n    CROSS JOIN LATERAL (\n      SELECT\n        value_num\n      FROM\n        data\n      WHERE\n        instrument_id = $instrument\n        AND param_id = p.param_id\n      ORDER BY\n        time DESC\n      LIMIT 1\n    ) d\n),\n\nstate_param AS (\n  SELECT\n    p.param_id,\n    ev.value AS heat\n  FROM\n    parameters p\n    JOIN enum_values ev ON ev.enum_id = p.enum_id\n  WHERE\n    p.instrument_id = $instrument\n    AND p.component = 'FIB'\n    AND p.param_name = 'SteadfastInternalStateFIBParameter'\n    AND ev.member_name = 'Heat'\n    AND NOT EXISTS (SELECT 1 FROM heat_param)\n),\n\nlast_replacement AS (\n  SELECT\n    MAX(replaced_at) AS replaced_at\n  FROM\n    fibsem_source_replacements\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n),\n\n-- state points since the last replacement and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < (SELECT replaced_at FROM last_replacement)\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND time >= (SELECT replaced_at FROM last_replacement)\n),\n\nheat_steps AS (\n  SELECT\n    time,\n    LAG(time) OVER (ORDER BY time) AS prev_time\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LAG(value_num) OVER (ORDER BY time) AS prev_value\n    FROM\n      points\n  ) s\n  WHERE\n    value_num = (SELECT heat FROM state_param)\n    AND prev_value IS DISTINCT FROM value_num\n    AND time >= (SELECT replaced_at FROM last_replacement)\n)\n\nSELECT\n  value_num\nFROM\n  counter\n\nUNION ALL\n\nSELECT\n  COUNT(*)\nFROM\n  heat_steps\nWHERE\n  prev_time IS NULL\n  OR time >= prev_time + INTERVAL '30 minutes'\nHAVING\n  EXISTS (SELECT 1 FROM state_param)\n  AND (SELECT replaced_at FROM last_replacement) IS NOT NULL\n",
                         "sql": {
                           "columns": [
                             {
@@ -1350,7 +1405,7 @@
         "spec": {
           "id": 39,
           "title": "IGP2 pressure",
-          "description": "",
+          "description": "Hourly and daily median of the E-column IGP2 pressure over the hours when the mid-section was Pumped (E-Column.MidSectionState) the whole hour: hours with Unknown, Uninitialized or a vent are left out",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1370,7 +1425,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  hour AS time,\n  param_name,\n  mean_value AS \"1-hour average\"\nFROM sem_pressure_hourly\nWHERE\n  instrument_id = $instrument\n  AND param_name = 'E-Column.IGP2'\n  AND $__timeFilter(hour)\nORDER BY hour",
+                        "rawSql": "-- E-Column.IGP2 median per hour (sem_pressure_hourly) over the hours when the E-column mid-section was Pumped the\n-- whole hour (E-Column.MidSectionState): hours with Unknown, Uninitialized or a vent are left out, the gauge reads\n-- spikes or a fixed low value then. The state is logged only on changes: a period lasts until the next state point\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'E-Column.MidSectionState'\n),\n\npumped AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name = 'Pumped'\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods when the mid-section was not Pumped\nnot_pumped AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num IS DISTINCT FROM (SELECT value FROM pumped)\n)\n\nSELECT\n  time_bucket('1 hour', h.hour) AS time,\n  'E-Column.IGP2' AS param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) AS \"1-hour median\"\nFROM\n  sem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name = 'E-Column.IGP2'\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_pumped) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1\nORDER BY\n  1\n",
                         "sql": {
                           "columns": [
                             {
@@ -1412,7 +1467,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  day AS time,\n  param_name,\n  mean_value AS \"24-hour average\"\nFROM sem_pressure_daily\nWHERE\n  instrument_id = $instrument\n  AND param_name = 'E-Column.IGP2'\n  AND $__timeFilter(day)\nORDER BY day",
+                        "rawSql": "-- E-Column.IGP2 median per day (sem_pressure_hourly) over the hours when the E-column mid-section was Pumped the\n-- whole hour (E-Column.MidSectionState): hours with Unknown, Uninitialized or a vent are left out, the gauge reads\n-- spikes or a fixed low value then. The state is logged only on changes: a period lasts until the next state point\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'E-Column.MidSectionState'\n),\n\npumped AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name = 'Pumped'\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods when the mid-section was not Pumped\nnot_pumped AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num IS DISTINCT FROM (SELECT value FROM pumped)\n)\n\nSELECT\n  time_bucket('1 day', h.hour) AS time,\n  'E-Column.IGP2' AS param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) AS \"24-hour median\"\nFROM\n  sem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name = 'E-Column.IGP2'\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_pumped) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1\nORDER BY\n  1\n",
                         "sql": {
                           "columns": [
                             {
@@ -1544,7 +1599,7 @@
         "spec": {
           "id": 40,
           "title": "IGP4 pressure",
-          "description": "",
+          "description": "Hourly and daily median of the IGP4 pressure over the hours when the I-column differential pumping chamber was Pumped (IDP.State) the whole hour: vents, the pump-down after them, Unknown and Uninitialized are left out",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1564,7 +1619,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  hour AS time,\n  param_name,\n  mean_value AS \"1-hour average\"\nFROM sem_pressure_hourly\nWHERE\n  instrument_id = $instrument\n  AND param_name = 'IGP4Parameter'\n  AND $__timeFilter(hour)\nORDER BY hour",
+                        "rawSql": "-- IGP4 median per hour (sem_pressure_hourly) over the hours when the I-column differential pumping chamber was\n-- Pumped the whole hour (IDP.State): hours with a vent, the pump-down after it (PIVi already open, IGP4 about 10x\n-- higher), Unknown or Uninitialized are left out. The state is logged only on changes: a period lasts until the next\n-- state point. Instruments without the IDP state keep all hours\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'IDP.State'\n),\n\npumped AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name = 'Pumped'\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods when the IDP chamber was not Pumped\nnot_pumped AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num IS DISTINCT FROM (SELECT value FROM pumped)\n)\n\nSELECT\n  time_bucket('1 hour', h.hour) AS time,\n  'IGP4Parameter' AS param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) AS \"1-hour median\"\nFROM\n  sem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name = 'IGP4Parameter'\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_pumped) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1\nORDER BY\n  1\n",
                         "sql": {
                           "columns": [
                             {
@@ -1606,7 +1661,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  day AS time,\n  param_name,\n  mean_value AS \"24-hour average\"\nFROM sem_pressure_daily\nWHERE\n  instrument_id = $instrument\n  AND param_name = 'IGP4Parameter'\n  AND $__timeFilter(day)\nORDER BY day",
+                        "rawSql": "-- IGP4 median per day (sem_pressure_hourly) over the hours when the I-column differential pumping chamber was\n-- Pumped the whole hour (IDP.State): hours with a vent, the pump-down after it (PIVi already open, IGP4 about 10x\n-- higher), Unknown or Uninitialized are left out. The state is logged only on changes: a period lasts until the next\n-- state point. Instruments without the IDP state keep all hours\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND param_name = 'IDP.State'\n),\n\npumped AS (\n  SELECT\n    ev.value\n  FROM\n    enum_values ev\n    JOIN state_param sp ON sp.enum_id = ev.enum_id\n  WHERE\n    ev.member_name = 'Pumped'\n),\n\n-- state points in the range and the last one before it\npoints AS (\n  (\n    SELECT\n      time,\n      value_num\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n),\n\n-- the periods when the IDP chamber was not Pumped\nnot_pumped AS (\n  SELECT\n    range_agg(tstzrange(time, next_time)) AS ranges\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LEAD(time, 1, now()) OVER (ORDER BY time) AS next_time\n    FROM\n      points\n  ) s\n  WHERE\n    value_num IS DISTINCT FROM (SELECT value FROM pumped)\n)\n\nSELECT\n  time_bucket('1 day', h.hour) AS time,\n  'IGP4Parameter' AS param_name,\n  approx_percentile(0.5, rollup(h.percentile_hourly)) AS \"24-hour median\"\nFROM\n  sem_pressure_hourly h\nWHERE\n  h.instrument_id = $instrument\n  AND h.param_name = 'IGP4Parameter'\n  AND $__timeFilter(h.hour)\n  AND NOT COALESCE(\n    (SELECT ranges FROM not_pumped) && tstzmultirange(tstzrange(h.hour, h.hour + INTERVAL '1 hour')),\n    FALSE\n  )\nGROUP BY\n  1\nORDER BY\n  1\n",
                         "sql": {
                           "columns": [
                             {
@@ -1960,6 +2015,496 @@
           }
         }
       },
+      "panel-43": {
+        "kind": "Panel",
+        "spec": {
+          "id": 43,
+          "title": "Ion column stability (50-300h)",
+          "description": "Loss of emission events (LOE) over the LMIS operating time of the current LMIS, counted from 50 h (the stabilization period before is not used) to 300 h. More than 5 LOE in 50-300 h (MTBLOE under 50 h) means an unstable ion column. Instruments that log the loss of emission counter only",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "table",
+                        "rawQuery": true,
+                        "rawSql": "-- Ion column stability: loss of emission events (LOE: increments of LossOfEmissionTotal, each counts 1) over the\n-- LMIS operating time (LOT) of the current LMIS (since the last replacement in fibsem_source_replacements), counted\n-- from 50 h of LOT (the stabilization period before is not used) up to 300 h. More than 5 LOE in 50-300 h: unstable\n-- column (50 h MTBLOE). The LOT of an event is interpolated between the LOT points around it\nWITH loe_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'LossOfEmissionTotal'\n),\n\nlot_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name IN ('OperatingTimeFIBParameter', 'SourceAgeParameter')\n  LIMIT 1\n),\n\nall_cycles AS (\n  SELECT\n    replaced_at AS start_time,\n    LEAD(replaced_at, 1, 'infinity') OVER (ORDER BY replaced_at) AS end_time,\n    ROW_NUMBER() OVER (ORDER BY replaced_at DESC) AS n\n  FROM\n    fibsem_source_replacements\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND EXISTS (SELECT 1 FROM loe_param)\n),\n\ncycles AS (\n  SELECT\n    *\n  FROM\n    all_cycles\n  WHERE\n    n = 1\n),\n\n-- LOT in hours, the zeros (a known counter glitch) removed\nlot AS (\n  SELECT\n    time,\n    value_num / 3600.0 AS lot_h\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM lot_param)\n    AND value_num > 0\n    AND time >= (SELECT MIN(start_time) FROM cycles)\n),\n\nloe AS (\n  SELECT\n    time\n  FROM (\n    SELECT\n      time,\n      value_num,\n      LAG(value_num) OVER (ORDER BY time) AS prev_value\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM loe_param)\n  ) x\n  WHERE\n    value_num > prev_value\n),\n\ncycle_lot AS (\n  SELECT\n    c.n,\n    c.start_time,\n    c.end_time,\n    (SELECT MAX(l.lot_h) FROM lot l WHERE l.time >= c.start_time AND l.time < c.end_time) AS max_lot_h\n  FROM\n    cycles c\n),\n\nevents AS (\n  SELECT\n    c.n,\n    COALESCE(\n      a.lot_h + (b.lot_h - a.lot_h) * EXTRACT(EPOCH FROM e.time - a.time) / EXTRACT(EPOCH FROM b.time - a.time),\n      a.lot_h,\n      0\n    ) AS lot_h\n  FROM\n    cycles c\n    JOIN loe e ON e.time >= c.start_time\n      AND e.time < c.end_time\n    LEFT JOIN LATERAL (\n      SELECT\n        l.time,\n        l.lot_h\n      FROM\n        lot l\n      WHERE\n        l.time <= e.time\n        AND l.time >= c.start_time\n      ORDER BY\n        l.time DESC\n      LIMIT 1\n    ) a ON TRUE\n    LEFT JOIN LATERAL (\n      SELECT\n        l.time,\n        l.lot_h\n      FROM\n        lot l\n      WHERE\n        l.time > e.time\n        AND l.time < c.end_time\n      ORDER BY\n        l.time\n      LIMIT 1\n    ) b ON TRUE\n),\n\nwindow_events AS (\n  SELECT\n    n,\n    lot_h,\n    ROW_NUMBER() OVER (PARTITION BY n ORDER BY lot_h) AS loe\n  FROM\n    events\n  WHERE\n    lot_h > 50\n    AND lot_h <= 300\n),\n\n-- from 0 LOE at 50 h to the count at 300 h (or the current LOT)\npoints AS (\n  SELECT\n    n,\n    50.0 AS lot_h,\n    0 AS loe\n  FROM\n    cycle_lot\n  WHERE\n    max_lot_h > 50\n\n  UNION ALL\n\n  SELECT\n    n,\n    lot_h,\n    loe\n  FROM\n    window_events\n\n  UNION ALL\n\n  SELECT\n    c.n,\n    LEAST(c.max_lot_h, 300),\n    (SELECT COUNT(*) FROM window_events w WHERE w.n = c.n)\n  FROM\n    cycle_lot c\n  WHERE\n    c.max_lot_h > 50\n)\n\nSELECT\n  lot_h AS \"LMIS operating time (h)\",\n  loe AS \"LOE\"\nFROM\n  points\nORDER BY\n  lot_h\n"
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "trend",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "legend": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "multi",
+                  "sort": "none"
+                },
+                "xField": "LMIS operating time (h)"
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "decimals": 0,
+                  "min": 0,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      },
+                      {
+                        "value": 5,
+                        "color": "red"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "LOE",
+                    "axisPlacement": "left",
+                    "axisSoftMax": 6,
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 0,
+                    "gradientMode": "none",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "stepAfter",
+                    "lineStyle": {
+                      "fill": "solid"
+                    },
+                    "lineWidth": 2,
+                    "pointSize": 5,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "always",
+                    "showValues": false,
+                    "spanNulls": true,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "dashed"
+                    }
+                  },
+                  "fieldMinMax": false
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "LMIS operating time (h)"
+                    },
+                    "properties": [
+                      {
+                        "id": "min",
+                        "value": 50
+                      },
+                      {
+                        "id": "max",
+                        "value": 300
+                      },
+                      {
+                        "id": "custom.axisLabel",
+                        "value": "LMIS operating time (h)"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "panel-44": {
+        "kind": "Panel",
+        "spec": {
+          "id": 44,
+          "title": "LMIS suppressor voltage per heat",
+          "description": "Hourly median of the LMIS suppressor voltage while the FIB External State is Maintain. The dots mark the maximum of each LMIS heating cycle and the trend line is a linear fit of these maxima.",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "time_series",
+                        "rawQuery": true,
+                        "rawSql": "-- LMIS suppressor voltage: hourly median, only while the FIB External State is Maintain. Each suppressor sample\n-- takes the External State of the last state point before it (the state is logged only on changes).\n-- Max suppressor voltage: the highest hourly median of each LMIS heating cycle (cycles split at the LMIS heatings,\n-- found as in the LMIS heating annotation), the input of the trend line\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'ExternalStateFIBParameter'\n),\n\nsuppressor_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'SuppressorFIBParameter'\n),\n\n-- state points in the range and the last one before it, then the suppressor samples\npoints AS (\n  (\n    SELECT\n      time,\n      value_num AS state,\n      NULL::DOUBLE PRECISION AS voltage\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num,\n    NULL\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n\n  UNION ALL\n\n  SELECT\n    time,\n    NULL,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM suppressor_param)\n    AND $__timeFilter(time)\n),\n\n-- number the state runs: each suppressor sample falls in the run of the last state point\nruns AS (\n  SELECT\n    time,\n    state,\n    voltage,\n    COUNT(state) OVER (ORDER BY time, state IS NULL) AS run\n  FROM\n    points\n),\n\nsamples AS (\n  SELECT\n    time,\n    voltage,\n    MAX(state) OVER (PARTITION BY run) AS state\n  FROM\n    runs\n),\n\nhourly AS (\n  SELECT\n    time_bucket('1 hour', time) AS time,\n    PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY voltage) AS voltage\n  FROM\n    samples\n  WHERE\n    voltage IS NOT NULL\n    AND state = (\n      SELECT\n        ev.value\n      FROM\n        enum_values ev\n        JOIN state_param sp ON sp.enum_id = ev.enum_id\n      WHERE\n        ev.member_name = 'Maintain'\n    )\n  GROUP BY\n    1\n),\n\n-- LMIS heatings: increments of the heat counter (Total Source Lifetime Heats) if the instrument logs it, otherwise\n-- each Heat step of the FIB Internal State (a Heat less than 30 min after the previous one is the same heating)\nheat_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name = 'TotalLifetimeHeatsParameter'\n),\n\ninternal_state_param AS (\n  SELECT\n    p.param_id,\n    ev.value AS heat\n  FROM\n    parameters p\n    JOIN enum_values ev ON ev.enum_id = p.enum_id\n  WHERE\n    p.instrument_id = $instrument\n    AND p.component = 'FIB'\n    AND p.param_name = 'SteadfastInternalStateFIBParameter'\n    AND ev.member_name = 'Heat'\n    AND NOT EXISTS (SELECT 1 FROM heat_param)\n),\n\n-- points from 30 min before the range (to merge the Heat steps of one heating) and the last one before\nheat_points AS (\n  SELECT\n    p.param_id,\n    d.time,\n    d.value_num\n  FROM\n    (SELECT param_id FROM heat_param UNION ALL SELECT param_id FROM internal_state_param) p\n    CROSS JOIN LATERAL (\n      (\n        SELECT\n          time,\n          value_num\n        FROM\n          data\n        WHERE\n          instrument_id = $instrument\n          AND param_id = p.param_id\n          AND time < $__timeFrom()::TIMESTAMPTZ - INTERVAL '30 minutes'\n        ORDER BY\n          time DESC\n        LIMIT 1\n      )\n\n      UNION ALL\n\n      SELECT\n        time,\n        value_num\n      FROM\n        data\n      WHERE\n        instrument_id = $instrument\n        AND param_id = p.param_id\n        AND time >= $__timeFrom()::TIMESTAMPTZ - INTERVAL '30 minutes'\n        AND time <= $__timeTo()\n    ) d\n),\n\nchanges AS (\n  SELECT\n    param_id,\n    time,\n    value_num,\n    LAG(value_num) OVER (PARTITION BY param_id ORDER BY time) AS prev_value\n  FROM\n    heat_points\n),\n\nheat_steps AS (\n  SELECT\n    time,\n    LAG(time) OVER (ORDER BY time) AS prev_time\n  FROM\n    changes\n  WHERE\n    param_id = (SELECT param_id FROM internal_state_param)\n    AND value_num = (SELECT heat FROM internal_state_param)\n    AND prev_value IS DISTINCT FROM value_num\n),\n\nheats AS MATERIALIZED (\n  SELECT\n    time\n  FROM\n    changes\n  WHERE\n    param_id = (SELECT param_id FROM heat_param)\n    AND value_num > prev_value\n\n  UNION ALL\n\n  SELECT\n    time\n  FROM\n    heat_steps\n  WHERE\n    prev_time IS NULL\n    OR time >= prev_time + INTERVAL '30 minutes'\n),\n\n-- heating cycle of each hour: the number of heatings up to the start of the hour\ncycles AS (\n  SELECT\n    h.time,\n    h.voltage,\n    ROW_NUMBER() OVER (\n      PARTITION BY (SELECT COUNT(*) FROM heats x WHERE x.time <= h.time)\n      ORDER BY h.voltage DESC, h.time\n    ) AS rank\n  FROM\n    hourly h\n)\n\nSELECT\n  time,\n  voltage AS \"Suppressor voltage hourly\",\n  CASE WHEN rank = 1 THEN voltage END AS \"Max suppressor voltage\"\nFROM\n  cycles\nORDER BY\n  time\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [
+                {
+                  "kind": "Transformation",
+                  "group": "regression",
+                  "spec": {
+                    "options": {
+                      "modelType": "linear",
+                      "predictionCount": 100,
+                      "xFieldName": "Time",
+                      "yFieldName": "Max suppressor voltage"
+                    }
+                  }
+                }
+              ],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "legend": {
+                  "calcs": [],
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "multi",
+                  "sort": "none"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "volt",
+                  "decimals": 0,
+                  "min": -2000,
+                  "max": 2000,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "left",
+                    "barAlignment": 0,
+                    "barWidthFactor": 0.6,
+                    "drawStyle": "line",
+                    "fillOpacity": 0,
+                    "gradientMode": "none",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "insertNulls": false,
+                    "lineInterpolation": "linear",
+                    "lineStyle": {
+                      "fill": "solid"
+                    },
+                    "lineWidth": 2,
+                    "pointSize": 5,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "showPoints": "never",
+                    "showValues": false,
+                    "spanNulls": true,
+                    "stacking": {
+                      "group": "A",
+                      "mode": "none"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  },
+                  "fieldMinMax": false
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Max suppressor voltage"
+                    },
+                    "properties": [
+                      {
+                        "id": "custom.drawStyle",
+                        "value": "points"
+                      },
+                      {
+                        "id": "custom.pointSize",
+                        "value": 9
+                      },
+                      {
+                        "id": "custom.spanNulls",
+                        "value": false
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "green",
+                              "value": 0
+                            },
+                            {
+                              "color": "light-yellow",
+                              "value": 1500
+                            },
+                            {
+                              "color": "light-orange",
+                              "value": 1800
+                            },
+                            {
+                              "color": "light-red",
+                              "value": 1950
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "Linear regression Max suppressor voltage"
+                    },
+                    "properties": [
+                      {
+                        "id": "displayName",
+                        "value": "Trend line"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "panel-45": {
+        "kind": "Panel",
+        "spec": {
+          "id": 45,
+          "title": "Gas usage daily",
+          "description": "",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${sourceSEM}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "time_series",
+                        "rawQuery": true,
+                        "rawSql": "-- Hours of plasma source use per gas and day: positive increments of the GasUsage counters (s), resets ignored\nWITH params AS (\n  SELECT\n    param_id,\n    substring(param_name FROM '^GasUsage_(.+)Parameter$') AS gas\n  FROM parameters\n  WHERE instrument_id = $instrument\n    AND component = 'FIB'\n    AND param_name LIKE 'GasUsage_%Parameter'\n),\nincrements AS (\n  SELECT\n    p.gas,\n    d.time,\n    d.value_num - LAG(d.value_num) OVER (PARTITION BY p.gas ORDER BY d.time) AS increment\n  FROM\n    params p\n    CROSS JOIN LATERAL (\n      SELECT time, value_num\n      FROM data d\n      WHERE d.instrument_id = $instrument\n        AND d.param_id = p.param_id\n        AND $__timeFilter(d.time)\n      OFFSET 0\n    ) d\n)\nSELECT\n  time_bucket('1 day', time) AS time,\n  gas AS metric,\n  SUM(GREATEST(increment, 0)) / 3600.0 AS hours\nFROM increments\nGROUP BY 1, 2\nORDER BY 1, 2\n",
+                        "sql": {
+                          "columns": [
+                            {
+                              "parameters": [],
+                              "type": "function"
+                            }
+                          ],
+                          "groupBy": [
+                            {
+                              "property": {
+                                "type": "string"
+                              },
+                              "type": "groupBy"
+                            }
+                          ],
+                          "limit": 50
+                        }
+                      },
+                      "labels": {
+                        "grafana.app/export-label": "grafana-postgresql-datasource-1",
+                        "grafana.app/export-datasource-name": "${sourceSEM}"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "barchart",
+            "version": "13.3.1",
+            "spec": {
+              "options": {
+                "barRadius": 0,
+                "barWidth": 0.97,
+                "fullHighlight": false,
+                "groupWidth": 0.7,
+                "legend": {
+                  "calcs": [],
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "orientation": "vertical",
+                "showValue": "auto",
+                "stacking": "normal",
+                "tooltip": {
+                  "hideZeros": false,
+                  "mode": "multi",
+                  "sort": "desc"
+                },
+                "xField": "Time",
+                "xTickLabelRotation": 0,
+                "xTickLabelSpacing": 100
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "h",
+                  "min": 0,
+                  "max": 24,
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "value": 0,
+                        "color": "green"
+                      }
+                    ]
+                  },
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "custom": {
+                    "axisBorderShow": false,
+                    "axisCenteredZero": false,
+                    "axisColorMode": "text",
+                    "axisLabel": "",
+                    "axisPlacement": "left",
+                    "fillOpacity": 80,
+                    "gradientMode": "none",
+                    "hideFrom": {
+                      "legend": false,
+                      "tooltip": false,
+                      "viz": false
+                    },
+                    "lineWidth": 1,
+                    "scaleDistribution": {
+                      "type": "linear"
+                    },
+                    "thresholdsStyle": {
+                      "mode": "off"
+                    }
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
       "panel-7": {
         "kind": "Panel",
         "spec": {
@@ -2193,7 +2738,7 @@
         "spec": {
           "id": 9,
           "title": "Emission current",
-          "description": "",
+          "description": "Hourly average of the FEG emission current while the FEG External State is OPERATE",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -2213,7 +2758,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "WITH matching_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FEG'\n    AND param_name = 'EmissionFEGParameter'\n)\n\nSELECT\n  time,\n  value\nFROM unnest((\n  SELECT lttb(\n    time,\n    value_num,\n    2 * (($__to - $__from) / $__interval_ms)::int\n  )\n  FROM data\n  WHERE instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM matching_param)\n    AND $__timeFilter(time)\n))\nORDER BY 1;\n",
+                        "rawSql": "-- FEG emission current averaged per hour, only while the FEG External State is OPERATE. Each emission sample\n-- takes the External State of the last state point before it (the state is logged only on changes)\nWITH state_param AS (\n  SELECT\n    param_id,\n    enum_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FEG'\n    AND param_name = 'ExternalStateParameter'\n),\n\nemission_param AS (\n  SELECT\n    param_id\n  FROM\n    parameters\n  WHERE\n    instrument_id = $instrument\n    AND component = 'FEG'\n    AND param_name = 'EmissionFEGParameter'\n),\n\n-- state points in the range and the last one before it, then the emission samples\npoints AS (\n  (\n    SELECT\n      time,\n      value_num AS state,\n      NULL::DOUBLE PRECISION AS emission\n    FROM\n      data\n    WHERE\n      instrument_id = $instrument\n      AND param_id = (SELECT param_id FROM state_param)\n      AND time < $__timeFrom()\n    ORDER BY\n      time DESC\n    LIMIT 1\n  )\n\n  UNION ALL\n\n  SELECT\n    time,\n    value_num,\n    NULL\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM state_param)\n    AND $__timeFilter(time)\n\n  UNION ALL\n\n  SELECT\n    time,\n    NULL,\n    value_num\n  FROM\n    data\n  WHERE\n    instrument_id = $instrument\n    AND param_id = (SELECT param_id FROM emission_param)\n    AND $__timeFilter(time)\n),\n\n-- number the state runs: each emission sample falls in the run of the last state point\nruns AS (\n  SELECT\n    time,\n    state,\n    emission,\n    COUNT(state) OVER (ORDER BY time, state IS NULL) AS run\n  FROM\n    points\n),\n\nsamples AS (\n  SELECT\n    time,\n    emission,\n    MAX(state) OVER (PARTITION BY run) AS state\n  FROM\n    runs\n)\n\nSELECT\n  time_bucket('1 hour', time) AS time,\n  AVG(emission) AS value\nFROM\n  samples\nWHERE\n  emission IS NOT NULL\n  AND state = (\n    SELECT\n      ev.value\n    FROM\n      enum_values ev\n      JOIN state_param sp ON sp.enum_id = ev.enum_id\n    WHERE\n      ev.member_name = 'OPERATE'\n  )\nGROUP BY\n  1\nORDER BY\n  1\n",
                         "sql": {
                           "columns": [
                             {
@@ -2267,6 +2812,7 @@
               "fieldConfig": {
                 "defaults": {
                   "unit": "amp",
+                  "decimals": 1,
                   "thresholds": {
                     "mode": "absolute",
                     "steps": [
@@ -2507,6 +3053,32 @@
                           "name": "panel-40"
                         }
                       }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 0,
+                        "y": 16,
+                        "width": 8,
+                        "height": 8,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-43"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 8,
+                        "y": 16,
+                        "width": 16,
+                        "height": 8,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-44"
+                        }
+                      }
                     }
                   ]
                 }
@@ -2540,6 +3112,19 @@
                       "spec": {
                         "x": 3,
                         "y": 0,
+                        "width": 13,
+                        "height": 6,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-45"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 16,
+                        "y": 0,
                         "width": 4,
                         "height": 3,
                         "element": {
@@ -2551,26 +3136,26 @@
                     {
                       "kind": "GridLayoutItem",
                       "spec": {
-                        "x": 7,
+                        "x": 20,
                         "y": 0,
                         "width": 4,
                         "height": 3,
                         "element": {
                           "kind": "ElementReference",
-                          "name": "panel-42"
+                          "name": "panel-37"
                         }
                       }
                     },
                     {
                       "kind": "GridLayoutItem",
                       "spec": {
-                        "x": 3,
+                        "x": 16,
                         "y": 3,
                         "width": 4,
                         "height": 3,
                         "element": {
                           "kind": "ElementReference",
-                          "name": "panel-37"
+                          "name": "panel-42"
                         }
                       }
                     }
@@ -2695,7 +3280,7 @@
               "name": "${sourceSEM}"
             },
             "spec": {
-              "__legacyStringValue": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n"
+              "__legacyStringValue": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n"
             },
             "labels": {
               "grafana.app/export-label": "grafana-postgresql-datasource-1",
@@ -2705,7 +3290,7 @@
           "regex": "",
           "regexApplyTo": "value",
           "sort": "alphabeticalAsc",
-          "definition": "SELECT\n  id AS __value,\n  name || ' [' || model || '] (' || serial || ')' AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
+          "definition": "SELECT\n  id AS __value,\n  name AS __text\nFROM instruments\nWHERE is_active IS TRUE\nORDER BY name;\n",
           "options": [],
           "multi": false,
           "includeAll": false,

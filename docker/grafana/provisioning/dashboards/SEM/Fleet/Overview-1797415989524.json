@@ -3,8 +3,8 @@
   "kind": "Dashboard",
   "metadata": {
     "name": "26478caa-26f2-4f89-80f1-1ba7a98ac290",
-    "generation": 2,
-    "creationTimestamp": "2026-12-10T13:41:39Z",
+    "generation": 3,
+    "creationTimestamp": "2026-12-16T08:31:06Z",
     "labels": {},
     "annotations": {}
   },
@@ -35,7 +35,7 @@
         "spec": {
           "id": 14,
           "title": "Instruments",
-          "description": "Active: active out of all instruments. Warnings, Critical: the total number of warning and critical signals of the selected instruments (latest values, as in the health matrix). An instrument with no data for 2 h counts one critical (Last data), its other signals are unknown",
+          "description": "Caution, warning and critical signals of the selected instruments (the Health matrix below). An instrument with no data for 2 h counts as one critical signal",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -55,7 +55,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- Active: active out of all instruments. Warnings, Critical: the number of warning and critical signals\n-- (sem_fleet_signals, latest values) of the selected instruments, summed over all of them\nSELECT\n  (\n    SELECT\n      COUNT(*) FILTER (\n        WHERE\n          is_active\n      ) || ' / ' || COUNT(*)\n    FROM\n      instruments\n  ) AS \"Active\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'warning'\n  ) AS \"Warnings\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'critical'\n  ) AS \"Critical\"\nFROM\n  sem_fleet_signals s\n  JOIN instruments i ON i.id = s.instrument_id\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\n",
+                        "rawSql": "-- Active: active out of all instruments. Warnings, Critical: the number of warning and critical signals\n-- (sem_fleet_signals, latest values) of the selected instruments, summed over all of them\nSELECT\n  (\n    SELECT\n      COUNT(*) FILTER (\n        WHERE\n          is_active\n      ) || ' / ' || COUNT(*)\n    FROM\n      instruments\n  ) AS \"Active / All\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'caution'\n  ) AS \"Caution\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'warning'\n  ) AS \"Warning\",\n  COUNT(*) FILTER (\n    WHERE\n      s.severity = 'critical'\n  ) AS \"Critical\"\nFROM\n  sem_fleet_signals s\n  JOIN instruments i ON i.id = s.instrument_id\nWHERE\n  i.is_active\n  AND i.id IN ($instrument)\n",
                         "sql": {
                           "columns": [
                             {
@@ -130,7 +130,7 @@
                     "matcher": {
                       "id": "byName",
                       "scope": "series",
-                      "options": "Warnings"
+                      "options": "Warning"
                     },
                     "properties": [
                       {
@@ -169,6 +169,31 @@
                             },
                             {
                               "color": "red",
+                              "value": 1
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "scope": "series",
+                      "options": "Caution"
+                    },
+                    "properties": [
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "green",
+                              "value": 0
+                            },
+                            {
+                              "color": "orange",
                               "value": 1
                             }
                           ]
@@ -581,6 +606,26 @@
                       {
                         "id": "unit",
                         "value": "hrs"
+                      },
+                      {
+                        "id": "thresholds",
+                        "value": {
+                          "mode": "absolute",
+                          "steps": [
+                            {
+                              "color": "green",
+                              "value": 0
+                            },
+                            {
+                              "color": "light-orange",
+                              "value": 1000
+                            },
+                            {
+                              "color": "light-red",
+                              "value": 1500
+                            }
+                          ]
+                        }
                       }
                     ]
                   },
@@ -608,7 +653,7 @@
         "spec": {
           "id": 6,
           "title": "Health matrix",
-          "description": "Last known values. Data is imported in batches, about every 30 min: when an instrument has not reported for 2 h its cells are grey.",
+          "description": "- Last data: <45 min ok, 2h warn, older is critical. When an instrument has not reported for 2 h all values are grey.\n- Server: OK if xT server running\n- Vacuum: OK if chamber Pumped & ion column vacuum Available\n- SEM: OK if FEG Operate\n- FIB: OK if plasma source On, or Ga source Maintain/Idle/Acquiring/Heating on request\n- Motion: stage and aperture errors in the last 24 h\n- Column: checks IGP1-4 pressure, col. dewar T&LN2, cooling water, compressed air, electron & ion optics\n- AL: checks all components T, LN2, PPal\n- Insertables: GIS ports & sputter coater\n- Detector availability\n\nTemperature limits (K):\n- caution / warning / critical\n- dewars 85 / 130 / 140\n- docker and grippers 110 / 130 / 140\n- holder 90 / 100 / 140",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -811,7 +856,7 @@
         "spec": {
           "id": 7,
           "title": "Availability",
-          "description": "Acquiring: e-beam or ion beam unblanked or FLM running (gaps under 1 min included). Ready: server on, chamber Pumped, FEG Operate, FIB source on (plasma On; Ga Idle, Acquiring, Maintain or Heating on request) and, on autoloader systems, column Cryo or Room. Cryo cycle: column cryo cycle, warm-up or cool-down (autoloader systems), cryo stage warm-up or cool-down (Aquilos). Failures shorter than 3 min are ignored. Off: controlled server shutdown; no data: missing heartbeat or not imported yet. Refreshed every 30 min.",
+          "description": "- Acquiring: e-beam or ion beam unblanked or FLM running\n- Ready: server on, chamber Pumped, FEG Operate, FIB source on (plasma On; Ga Idle, Acquiring, Maintain or Heating on request) and, on autoloader systems, column Cryo or Room\n- Cryo cycle: column cryo cycle, warm-up or cool-down (autoloader systems), cryo stage warm-up or cool-down (Aquilos)\n- Not ready: server on but a state fails. Ignored: 5 min after plasma gas change, 2 min after Quickloader transfer, 5 min after a server start, chamber Busy, Unknown or Pumping under 3 min after a chamber mode switch (Hivac, Lovac, sputtering), not ready periods under 30 s\n- Off: controlled server shutdown; no data: missing heartbeat or not imported yet\n\nRefreshed every 30 min.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1065,7 +1110,7 @@
         "spec": {
           "id": 9,
           "title": "Downtime",
-          "description": "Not ready periods of at least 5 min with the states that failed during them",
+          "description": "Not ready periods (server is on but a condition fails) of at least 30 s. State categories: Chamber, FEG, FIB, Column",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1085,7 +1130,7 @@
                         "editorMode": "code",
                         "format": "table",
                         "rawQuery": true,
-                        "rawSql": "-- not ready periods of at least 5 min\nSELECT\n  i.name AS \"Instrument\",\n  r.start_time AS \"Start\",\n  r.end_time AS \"End\",\n  EXTRACT(EPOCH FROM r.end_time - r.start_time) AS \"Duration\",\n  r.reason AS \"Failing states\"\nFROM sem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n  AND r.state = 'not ready'\n  AND r.end_time - r.start_time >= '5 minutes'::INTERVAL\n  AND r.start_time < $__timeTo()\n  AND r.end_time > $__timeFrom()\nORDER BY r.start_time DESC\n",
+                        "rawSql": "-- not ready periods of at least 30 s\nSELECT\n  i.name AS \"Instrument\",\n  r.start_time AS \"Start\",\n  r.end_time AS \"End\",\n  EXTRACT(EPOCH FROM r.end_time - r.start_time) AS \"Duration\",\n  r.reason AS \"Failing states\"\nFROM sem_ready_states r\nJOIN instruments i\n  ON i.id = r.instrument_id\nWHERE i.is_active\n  AND i.id IN ($instrument)\n  AND r.state = 'not ready'\n  AND r.start_time < $__timeTo()\n  AND r.end_time > $__timeFrom()\nORDER BY r.start_time DESC\n",
                         "sql": {
                           "columns": [
                             {
@@ -1434,7 +1479,7 @@
     ],
     "timeSettings": {
       "timezone": "Europe/London",
-      "from": "now-7d",
+      "from": "now-30d",
       "to": "now",
       "autoRefresh": "15m",
       "autoRefreshIntervals": [

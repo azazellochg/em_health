@@ -184,13 +184,18 @@ class DatabaseManager(PgClient):
 
         logger.info("Dropped %s %s", kind.upper(), view)
 
-    def schedule_mview_refresh(self, view: str, interval: str = "12 hours") -> None:
+    def schedule_mview_refresh(self, view: str, interval: str = "12 hours",
+                               upstream: list[str] | None = None) -> None:
         """ Schedule a materialized view refresh with the shared
-        public.refresh_mview procedure. The view name goes into the job config.
+        public.refresh_mview procedure. The view name goes into the job config,
+        with the mviews to refresh first (upstream, in order) if any.
         An existing job for the same view is replaced. """
+        config: dict = {"view": view}
+        if upstream:
+            config["upstream"] = upstream
         self.delete_mview_refresh_job(view)
         self.run_query("SELECT add_job('public.refresh_mview', %s::interval, config => %s)",
-                       values=(interval, Jsonb({"view": view})))
+                       values=(interval, Jsonb(config)))
 
         logger.info("Scheduled MVIEW refresh for %s every %s", view, interval)
 
@@ -206,15 +211,16 @@ class DatabaseManager(PgClient):
         :param interval: refresh interval
         Notes:
         1) The difference between start_offset and end_offset must be ≥ 2x bucket size.
-        2) Our buckets are 1-day wide.
+        2) Data older than start_offset is not recalculated: an import that arrives later than that
+        is only materialized by a manual refresh (emhealth stats refresh).
         3) If you want to keep data in the continuous aggregate even if it is removed
         from the underlying hypertable, you can set the start_offset to match
         the data retention policy on the source hypertable.
         4) If you set end_offset within the current time bucket, this bucket
-        is excluded from materialization.
+        is excluded from materialization. The caggs are real-time: queries compute the buckets
+        after the last materialized one from the raw data, so the interval does not affect freshness.
 
-        Here we decided to cover 3 full buckets: D-4, D-3, D-2.
-        We refresh every 12h since we want minimal latency before yesterday's stats are available
+        The policies used are db_stats.HOURLY and db_stats.DAILY.
         """
         self.run_query("""
             SELECT add_continuous_aggregate_policy(%s::regclass,
