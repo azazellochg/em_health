@@ -43,7 +43,6 @@ JSON_INFO = [{
     "model": "Test instrument",
     "name": "Test",
     "type": "tem",
-    "template": "krios",
     "server": "127.0.0.1"
 }]
 MANAGER = os.getenv("MANAGER_TYPE", "podman")

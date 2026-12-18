@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS events.instruments (
   instrument TEXT NOT NULL UNIQUE,
   model TEXT NOT NULL,
   name TEXT NOT NULL,
-  template TEXT NOT NULL,
   ds_version TEXT
 );
 

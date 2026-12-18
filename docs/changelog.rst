@@ -7,6 +7,7 @@ Version 0.1a14
 **Infrastructure**
 
 * import no longer fails on parameters without an EventName (migration 016)
+* the instrument ``template`` column is dropped (migration 016): dashboards tell instruments apart by the parameters they log. The ``template`` key in instruments.json is no longer needed
 
 **TEM views**
 

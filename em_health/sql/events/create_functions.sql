@@ -58,16 +58,14 @@ BEGIN
       server,
       instrument,
       model,
-      name,
-      template
+      name
     )
     VALUES (
       (p_instr_dict ->> 'serial')::INTEGER,
       (p_instr_dict ->> 'server')::INET,
       p_instr_dict ->> 'instrument',
       p_instr_dict ->> 'model',
-      p_instr_dict ->> 'name',
-      p_instr_dict ->> 'template'
+      p_instr_dict ->> 'name'
     )
     RETURNING id INTO v_instrument_id;
 
