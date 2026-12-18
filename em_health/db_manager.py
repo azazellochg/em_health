@@ -184,13 +184,18 @@ class DatabaseManager(PgClient):
 
         logger.info("Dropped %s %s", kind.upper(), view)
 
-    def schedule_mview_refresh(self, view: str, interval: str = "12 hours") -> None:
+    def schedule_mview_refresh(self, view: str, interval: str = "12 hours",
+                               upstream: list[str] | None = None) -> None:
         """ Schedule a materialized view refresh with the shared
-        public.refresh_mview procedure. The view name goes into the job config.
+        public.refresh_mview procedure. The view name goes into the job config,
+        with the mviews to refresh first (upstream, in order) if any.
         An existing job for the same view is replaced. """
+        config: dict = {"view": view}
+        if upstream:
+            config["upstream"] = upstream
         self.delete_mview_refresh_job(view)
         self.run_query("SELECT add_job('public.refresh_mview', %s::interval, config => %s)",
-                       values=(interval, Jsonb({"view": view})))
+                       values=(interval, Jsonb(config)))
 
         logger.info("Scheduled MVIEW refresh for %s every %s", view, interval)
 

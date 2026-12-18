@@ -23,18 +23,27 @@ COMMENT ON TABLE public.schema_info IS 'Global schema version';
 
 GRANT SELECT ON TABLE public.schema_info TO PUBLIC;
 
--- Shared refresh job for materialized views, config = {"view": "<schema>.<name>"}.
+-- Shared refresh job for materialized views, config = {"view": "<schema>.<name>"}. An optional "upstream" list
+-- names mviews the view reads from: they are refreshed first, in that order, each in its own transaction.
 -- SECURITY INVOKER: the job runs as its owner, who can only refresh views they own.
 CREATE OR REPLACE PROCEDURE public.refresh_mview(job_id INT, config JSONB)
   LANGUAGE plpgsql AS
 $func$
 DECLARE
-  v_view REGCLASS := (config ->> 'view')::REGCLASS;
+  v_views TEXT[] := ARRAY(SELECT jsonb_array_elements_text(COALESCE(config -> 'upstream', '[]'::JSONB)))
+                    || (config ->> 'view');
+  v_name TEXT;
+  v_view REGCLASS;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid = v_view AND relkind = 'm') THEN
-    RAISE EXCEPTION 'public.refresh_mview: % is not a materialized view', config ->> 'view';
-  END IF;
-  EXECUTE format('REFRESH MATERIALIZED VIEW %s', v_view);
+  FOREACH v_name IN ARRAY v_views LOOP
+    v_view := v_name::REGCLASS;
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid = v_view AND relkind = 'm') THEN
+      RAISE EXCEPTION 'public.refresh_mview: % is not a materialized view', v_name;
+    END IF;
+    EXECUTE format('REFRESH MATERIALIZED VIEW %s', v_view);
+    -- release the lock on this view before refreshing the next one: dashboards read it meanwhile
+    COMMIT;
+  END LOOP;
 END;
 $func$;
 

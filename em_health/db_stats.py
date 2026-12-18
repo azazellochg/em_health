@@ -40,6 +40,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
+from psycopg.types.json import Jsonb
+
 from em_health.db_manager import DatabaseManager
 from em_health.utils.tools import logger
 
@@ -71,6 +73,9 @@ class Stat:
     deps: tuple[str, ...] = ()  # views of STATS this view reads from
     policy: CaggPolicy | None = None  # caggs only
     interval: str = MVIEW_REFRESH_INTERVAL  # mviews only: refresh job interval
+    # mviews only: the refresh job first refreshes the mviews this view reads from (upstream, in order), so the
+    # view is built from fresh inputs instead of inputs from their last scheduled refresh
+    refresh_upstream: bool = False
 
     @property
     def path(self) -> str:
@@ -88,7 +93,8 @@ SEM = ("sem",)
 BOTH = ("tem", "sem")
 
 STATS: tuple[Stat, ...] = (
-    Stat("events.em_off", "mview", BOTH, interval="30 minutes"),
+    # em_off and tem_cryocycles are also refreshed every 30 min by the *_ready_states jobs
+    Stat("events.em_off", "mview", BOTH),
     Stat("events.vacuum_state_daily", "mview", TEM, deps=("events.em_off",)),
 
     Stat("events.load_counter_values_daily", "cagg", BOTH, policy=DAILY),
@@ -99,7 +105,7 @@ STATS: tuple[Stat, ...] = (
     Stat("events.data_counters_daily", "view", TEM, deps=("events.data_counter_values_daily",)),
     Stat("events.image_counter_values_daily", "cagg", TEM, policy=DAILY),
     Stat("events.image_counters_daily", "view", TEM, deps=("events.image_counter_values_daily",)),
-    Stat("events.tem_cryocycles", "mview", TEM, interval="30 minutes"),
+    Stat("events.tem_cryocycles", "mview", TEM),
     Stat("events.tem_pressure_hourly", "cagg", TEM, policy=HOURLY),
 
     Stat("events.epu_sessions", "mview", TEM),
@@ -113,7 +119,7 @@ STATS: tuple[Stat, ...] = (
     Stat("events.tem_fleet_signals", "view", TEM, deps=("events.tem_pressure_hourly",)),
     Stat("events.tem_ready_states", "mview", TEM,
          deps=("events.em_off", "events.epu_sessions", "events.tomo_sessions", "events.tem_cryocycles"),
-         interval="30 minutes"),
+         interval="30 minutes", refresh_upstream=True),
     Stat("events.tem_ppal_base_daily", "mview", TEM, deps=("events.em_off",)),
 
     # SEM
@@ -141,7 +147,7 @@ STATS: tuple[Stat, ...] = (
          deps=("events.fib_beam_daily", "events.sem_beam_daily", "events.flm_beam_daily")),
     Stat("events.sem_ready_states", "mview", SEM,
          deps=("events.em_off", "events.sem_cryocycles", "events.sem_acquiring_periods"),
-         interval="30 minutes"),
+         interval="30 minutes", refresh_upstream=True),
 )
 
 
@@ -233,6 +239,13 @@ class StatsManager(DatabaseManager):
         the comments were stored). """
         return {n for n in names if n in exists and exists[n] != self.reg[n].comment}
 
+    def job_upstream(self, s: Stat) -> list[str]:
+        """ The mviews the refresh job of s refreshes before s, in order (refresh_upstream). Caggs are real-time. """
+        if not s.refresh_upstream:
+            return []
+        names = upstream(self.reg, [s.name]) - {s.name}
+        return [n for n in ordered(self.reg, names) if self.reg[n].kind == "mview"]
+
     def create_one(self, s: Stat) -> None:
         self.create_mview(s.name, s.path)
         if s.kind == "cagg":
@@ -242,19 +255,20 @@ class StatsManager(DatabaseManager):
                                        end_offset=s.policy.end_offset, interval=s.policy.interval)
             self.enable_rt_cagg(s.name)
         elif s.kind == "mview":
-            self.schedule_mview_refresh(s.name, interval=s.interval)
+            self.schedule_mview_refresh(s.name, interval=s.interval, upstream=self.job_upstream(s))
         # last: if anything above fails, the next create rebuilds the view
         on = "MATERIALIZED VIEW" if s.kind == "mview" else "VIEW"
         self.run_query(f"COMMENT ON {on} {{view}} IS {{comment}}", {"view": s.name},
                        strings={"comment": s.comment})
 
-    def interval_changed(self, s: Stat) -> bool:
-        """ An existing mview whose refresh job is missing or runs at another interval than s.interval. """
+    def job_changed(self, s: Stat) -> bool:
+        """ An existing mview whose refresh job is missing, runs at another interval than s.interval or
+        refreshes other upstream mviews. """
         row = self.run_query("""
-            SELECT bool_and(schedule_interval = %s::interval)
+            SELECT bool_and(schedule_interval = %s::interval AND COALESCE(config -> 'upstream', '[]') = %s)
             FROM timescaledb_information.jobs
             WHERE proc_schema = 'public' AND proc_name = 'refresh_mview' AND config ->> 'view' = %s
-        """, values=(s.interval, s.name), fetch="one")
+        """, values=(s.interval, Jsonb(self.job_upstream(s)), s.name), fetch="one")
         return not row[0]
 
     def refresh_one(self, s: Stat) -> None:
@@ -267,7 +281,7 @@ class StatsManager(DatabaseManager):
     def create(self, names: list[str], force: bool = False) -> None:
         """ Create the views that are missing and the missing views they read from. Views whose SQL file
         changed are recreated with the views that read from them. Existing mviews whose refresh interval
-        changed are rescheduled.
+        or upstream list changed are rescheduled.
         force: drop and recreate the views and the views that read from them. """
         todo = upstream(self.reg, names)
         changed = self.changed(self.existing(), todo)
@@ -288,8 +302,8 @@ class StatsManager(DatabaseManager):
             s = self.reg[name]
             if name not in exists:
                 self.create_one(s)
-            elif s.kind == "mview" and self.interval_changed(s):
-                self.schedule_mview_refresh(name, interval=s.interval)
+            elif s.kind == "mview" and self.job_changed(s):
+                self.schedule_mview_refresh(name, interval=s.interval, upstream=self.job_upstream(s))
 
     def drop(self, names: list[str]) -> None:
         """ Drop the views and the views that read from them, in reverse order. """

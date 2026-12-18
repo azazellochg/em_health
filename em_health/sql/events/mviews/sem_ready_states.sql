@@ -8,7 +8,8 @@
      at each start and often does not log the state again, the column stays in its previous state
    The states are logged when they change: a value holds until the next point. state is:
    - acquiring: an acquisition period (sem_acquiring_periods: a beam in use) while the server is on, whatever the
-     states. The beam caggs are refreshed daily, so the last hours can show another state instead
+     states. The refresh job refreshes sem_acquiring_periods (from the real-time beam caggs), em_off and
+     sem_cryocycles first
    - cryo cycle: a column cryo cycle, warm-up or cool-down (autoloader systems), or a cryo stage warm-up or
      cool-down (Aquilos) from sem_cryocycles: planned, not a fault. It comes before ready: the stage temperature is
      no ready condition

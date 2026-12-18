@@ -71,8 +71,9 @@ ruff check && mypy                                       # lint and type check (
   `sql/events/views/`, the file name is the object name. They're registered in `db_stats.STATS` with their kind,
   databases, `deps` and, for caggs, the refresh policy (`HOURLY`/`DAILY`/`MONTHLY`). `deps` are the registered
   views the SQL reads from: keep them in sync by hand, no test checks them against the SQL.
-  Mviews refresh by a job every `interval` (default `MVIEW_REFRESH_INTERVAL`, 12 h; `em_off`, `tem_cryocycles` and
-  the `*_ready_states` use 30 min). `emhealth stats create|drop|refresh VIEW...|all` work out the order: `create`
+  Mviews refresh by a job every `interval` (default `MVIEW_REFRESH_INTERVAL`, 12 h; the `*_ready_states` use
+  30 min). `refresh_upstream=True` (the `*_ready_states`) makes the job refresh the mviews the view reads from first,
+  in order (job config `upstream`), so `em_off`, the cryo cycles, sessions and acquiring periods are fresh every 30 min. `emhealth stats create|drop|refresh VIEW...|all` work out the order: `create`
   adds missing views (and missing upstream ones), `create -f` and `drop` also rebuild/drop the downstream views,
   `refresh` refreshes downstream views after the target. Drops use no CASCADE. Each view's comment is the md5 of its SQL file (set last in
   `create_one`, so don't put a `COMMENT ON` in the view SQL): `create` also recreates views whose file changed, with
@@ -91,8 +92,8 @@ ruff check && mypy                                       # lint and type check (
   - Gaps (e.g. a missing heartbeat) are invisible to a cagg: `em_off` reads the raw heartbeat with `LEAD(time)`.
   - Merging very many short periods (beam blank/unblank: millions of periods) with `range_agg` and filling small
     gaps is slow: use gaps-and-islands (running `MAX(end_time)` over the preceding rows, a new island when a period
-    starts at least the gap after it), see `sem_acquiring_periods.sql`. Put such heavy steps in their own mview with
-    the default 12 h refresh and read it from the 30-min mviews (`*_ready_states`) instead of recomputing it there.
+    starts at least the gap after it), see `sem_acquiring_periods.sql`. Put such heavy steps in their own mview
+    and read it from the `*_ready_states` (their jobs refresh it first) instead of recomputing it there.
   - Views that sum time per state cut the `em_off` periods out with multiranges (`range_agg`, `tstzmultirange -`),
     see `vacuum_state_daily.sql`.
   - Replacements/resets (aperture strips, sources) are a drop from a non-zero value to 0 or below half: after a
@@ -109,7 +110,7 @@ ruff check && mypy                                       # lint and type check (
 - Cagg expressions must be immutable (e.g. `EXTRACT(EPOCH FROM time - 'epoch'::timestamptz)`, not
   `EXTRACT(EPOCH FROM time)`), otherwise TimescaleDB warns.
 - Scheduled jobs use static procedures with a `config` JSONB, never generated per-object code:
-  `public.refresh_mview` (`{"view": "schema.name"}`) for mviews and `uec.import_errors`
+  `public.refresh_mview` (`{"view": "schema.name"}`, optional `"upstream": [...]` refreshed first) for mviews and `uec.import_errors`
   (`{"instrument_id"}`) for UEC import, one job per instrument.
 - Foreign tables live in the `fdw` schema (owned by `emhealth`, no grants to `grafana`/`pganalyze`),
   named `<server>_<table>`, e.g. `fdw.ms_5_error_notifications`. tds_fdw maps one foreign server to one

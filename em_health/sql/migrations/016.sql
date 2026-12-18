@@ -304,7 +304,32 @@ $sql$;
         AND j.hypertable_schema = 'events'
         AND j.hypertable_name IN ('tem_pressure_hourly', 'sem_pressure_hourly');
 
-      -- 6. Update schema version
+      -- 6. public.refresh_mview also refreshes an optional "upstream" list of mviews first, each in its own
+      -- transaction: the *_ready_states jobs refresh their inputs (sessions, cryo cycles...) before they run
+      EXECUTE $sql$
+CREATE OR REPLACE PROCEDURE public.refresh_mview(job_id INT, config JSONB)
+  LANGUAGE plpgsql AS
+$func$
+DECLARE
+  v_views TEXT[] := ARRAY(SELECT jsonb_array_elements_text(COALESCE(config -> 'upstream', '[]'::JSONB)))
+                    || (config ->> 'view');
+  v_name TEXT;
+  v_view REGCLASS;
+BEGIN
+  FOREACH v_name IN ARRAY v_views LOOP
+    v_view := v_name::REGCLASS;
+    IF NOT EXISTS (SELECT 1 FROM pg_class WHERE oid = v_view AND relkind = 'm') THEN
+      RAISE EXCEPTION 'public.refresh_mview: % is not a materialized view', v_name;
+    END IF;
+    EXECUTE format('REFRESH MATERIALIZED VIEW %s', v_view);
+    -- release the lock on this view before refreshing the next one: dashboards read it meanwhile
+    COMMIT;
+  END LOOP;
+END;
+$func$;
+$sql$;
+
+      -- 7. Update schema version
       UPDATE public.schema_info SET version = 16, updated = NOW();
     END IF;
   END

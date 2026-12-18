@@ -10,6 +10,7 @@ Version 0.1a14
 * the instrument ``template`` column is dropped (migration 016): dashboards tell instruments apart by the parameters they log. The ``template`` key in instruments.json is no longer needed
 * TimescaleDB telemetry is off (it failed on every run: the image has no CA certificates). Job runs are logged, so refresh durations can be checked in timescaledb_information.job_history
 * the hourly pressure caggs (TEM and SEM) recompute the last 3 days instead of 6 hours, so late imports are no longer missing from them (migration 016)
+* the TEM and SEM ready states refresh their inputs first (EPU/Tomo sessions, cryo cycles, acquiring periods, server off periods), every 30 min: running sessions, acquisitions and cryo cycles no longer show as not ready for up to 12 h (migration 016)
 
 **TEM views**
 

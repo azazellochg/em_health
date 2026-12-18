@@ -3,8 +3,8 @@
    VacuumState is All Vacuum (opened or closed). The states are logged when they change (and on most instruments
    hourly): a value holds until the next point. state is:
    - acquiring: an EPU or Tomo session while the server is on, whatever the states: the instrument is working
-     (Krios 4 logs VacuumState Busy for hours after a buffer pump-out while it acquires). Sessions are
-     refreshed every 12 h, so the last hours can show another state instead
+     (Krios 4 logs VacuumState Busy for hours after a buffer pump-out while it acquires). The refresh job
+     refreshes the sessions, em_off and tem_cryocycles first
    - ready
    - cryo cycle: not ready during a column cryo cycle (tem_cryocycles Column, Microscope on the Tundra
      SemiAutomatedLoader): planned, not a fault
