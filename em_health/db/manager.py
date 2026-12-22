@@ -34,7 +34,7 @@ from collections.abc import Iterable
 from typing import Any
 from psycopg.types.json import Jsonb
 
-from em_health.db_client import PgClient
+from em_health.db.client import PgClient
 from em_health.utils.tools import logger
 
 
@@ -220,7 +220,7 @@ class DatabaseManager(PgClient):
         is excluded from materialization. The caggs are real-time: queries compute the buckets
         after the last materialized one from the raw data, so the interval does not affect freshness.
 
-        The policies used are db_stats.HOURLY and db_stats.DAILY.
+        The policies used are db.stats.HOURLY and db.stats.DAILY.
         """
         self.run_query("""
             SELECT add_continuous_aggregate_policy(%s::regclass,
@@ -264,7 +264,7 @@ class DatabaseManager(PgClient):
             logger.error("No servers found in the events.instruments table")
             sys.exit()
 
-        from em_health.fdw_mssql import MssqlFdw
+        from em_health.fdw.mssql import MssqlFdw
 
         for instr_id, server in servers:
             MssqlFdw(self, str(server), instr_id)

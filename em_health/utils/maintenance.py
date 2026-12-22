@@ -227,12 +227,12 @@ def update() -> None:
     restore(grafana_backup, "grafana", is_grafana=True)
 
     # update stats for pganalyze
-    from em_health.db_analyze import create_stats
+    from em_health.db.analyze import create_stats
     create_stats("tem")
     create_stats("sem")
 
     # create statistics views that are new or were dropped by a migration
-    from em_health import db_stats
+    from em_health.db import stats as db_stats
     db_stats.create("tem", ["all"])
     db_stats.create("sem", ["all"])
 
@@ -249,7 +249,7 @@ def update() -> None:
 def migrate(dbname: str):
     """ Migrate db to the latest version. """
     latest_ver = SCHEMA_VERSION
-    from em_health.db_manager import DatabaseManager as DBM
+    from em_health.db.manager import DatabaseManager as DBM
 
     try:
         with DBM(dbname, username="postgres", password="POSTGRES_PASSWORD", check_schema=False) as db:

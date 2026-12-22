@@ -31,8 +31,8 @@ from datetime import datetime as dt, timezone as tz
 from em_health.config import PG_EXEC
 from em_health.utils.import_xml import ImportXML
 from em_health.utils.tools import run_command
-from em_health.db_manager import DatabaseManager
-from em_health import db_stats
+from em_health.db.manager import DatabaseManager
+from em_health.db import stats as db_stats
 
 
 TEST_SERIAL = 9999

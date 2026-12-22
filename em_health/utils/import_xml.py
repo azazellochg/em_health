@@ -32,7 +32,7 @@ import xml.etree.ElementTree as ET  # https://github.com/lxml/lxml/blob/master/d
 from collections.abc import Iterable
 from io import BufferedIOBase
 
-from em_health.db_manager import DatabaseManager
+from em_health.db.manager import DatabaseManager
 from em_health.utils.tools import logger
 
 

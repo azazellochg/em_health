@@ -35,7 +35,7 @@ from pathlib import Path
 from psycopg.types.json import Jsonb
 
 from em_health.config import MANAGER, PG_CONTAINER, GRAFANA_CONTAINER, RENDERER_CONTAINER
-from em_health.db_analyze import DatabaseAnalyzer
+from em_health.db.analyze import DatabaseAnalyzer
 from em_health.utils.tools import logger, setup_service_logging
 
 

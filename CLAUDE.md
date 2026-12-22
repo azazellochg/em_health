@@ -10,6 +10,9 @@ Most of the logic is in SQL (`em_health/sql/`). Python is the CLI, the importer 
 - `em_health/config.py` holds all paths and shared constants (container, volume and service names, `MANAGER`,
   `COMPOSE`, DB host/port, `SCHEMA_VERSION`, `HM_EXE`, `DEBUG`, `BACKUP_HOST_PATH`). It loads `config.env` when imported,
   so services and CLI see the same values. Add new constants there, not in new modules.
+- Packages: `em_health/db/` (`client`, `manager`, `stats`, `analyze`), `em_health/fdw/` (`base`, `mssql`, `pg`) and
+  `em_health/utils/` (CLI helpers and the services). Don't move `utils/watcher.py` or `utils/collector.py`:
+  the systemd units run them by module name.
 - Site files (edited by the user) are in the config dir `$EMHEALTH_CONFIG` (default `~/.config/emhealth`):
   `config.env`, `instruments.json` and `emhealth.log`. `emhealth init` creates them from
   `em_health/docker/config_example.env` (with random passwords) and `em_health/instruments_example.json`
@@ -88,7 +91,7 @@ ruff check && mypy                                       # lint and type check (
   on a missing one. `psql -v var_name=raw_value` (the init scripts) quotes them itself, so pass raw values.
 - `init_db.sql` uses `\i /sql/...` and runs only through psql inside the container.
 - One object per file: caggs live in `sql/events/caggs/`, mviews in `sql/events/mviews/` and plain views in
-  `sql/events/views/`, the file name is the object name. They're registered in `db_stats.STATS` with their kind,
+  `sql/events/views/`, the file name is the object name. They're registered in `db/stats.py` (`STATS`) with their kind,
   databases, `deps` and, for caggs, the refresh policy (`HOURLY`/`DAILY`). `deps` are the registered
   views the SQL reads from: keep them in sync by hand, no test checks them against the SQL.
   Mviews refresh by a job every `interval` (default `MVIEW_REFRESH_INTERVAL`, 12 h; the `*_ready_states` use
@@ -142,8 +145,8 @@ ruff check && mypy                                       # lint and type check (
 - Foreign tables live in the `fdw` schema (owned by `emhealth`, no grants to `grafana`/`pganalyze`),
   named `<server>_<table>`, e.g. `fdw.ms_5_error_notifications`. tds_fdw maps one foreign server to one
   microscope, so each instrument has its own tables. With the `query` option tds_fdw matches columns by
-  exact name: alias them in lower case. `fdw_manager.ForeignServer` is the base class; `fdw_mssql.MssqlFdw`
-  (tds_fdw, UEC from the SQL Server `qry` views, TEMs only) and `fdw_pg.PgFdw` (postgres_fdw, HM events from
+  exact name: alias them in lower case. `fdw/base.py` (`ForeignServer`) is the base class; `fdw/mssql.py` (`MssqlFdw`,
+  tds_fdw, UEC from the SQL Server `qry` views, TEMs only) and `fdw/pg.py` (`PgFdw`, postgres_fdw, HM events from
   the microscope Postgres `core` schema) create their server and tables. Declare foreign table columns
   explicitly (no IMPORT FOREIGN SCHEMA: names would collide, and remote types like citext don't exist here).
   Pass import watermarks as values, not subqueries on local tables, so the filter runs on the microscope.

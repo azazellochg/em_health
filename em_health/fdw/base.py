@@ -25,7 +25,7 @@
 # **************************************************************************
 
 
-from em_health.db_manager import DatabaseManager
+from em_health.db.manager import DatabaseManager
 
 
 class ForeignServer:

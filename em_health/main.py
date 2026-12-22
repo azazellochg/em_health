@@ -112,43 +112,43 @@ def db_restore_cmd(args):
 
 def db_erase_cmd(args):
     check_tem_sem(args.database)
-    from em_health.db_manager import erase
+    from em_health.db.manager import erase
     erase(args.database)
 
 
 def db_prune_cmd(args):
     check_tem_sem(args.database)
-    from em_health.db_manager import prune
+    from em_health.db.manager import prune
     prune(args.database, args.days)
 
 
 def stats_list_cmd(args):
-    from em_health import db_stats
+    from em_health.db import stats as db_stats
     db_stats.list_views(args.database)
 
 
 def stats_create_cmd(args):
-    from em_health import db_stats
+    from em_health.db import stats as db_stats
     db_stats.create(args.database, args.views, force=args.force)
 
 
 def stats_drop_cmd(args):
-    from em_health import db_stats
+    from em_health.db import stats as db_stats
     db_stats.drop(args.database, args.views)
 
 
 def stats_refresh_cmd(args):
-    from em_health import db_stats
+    from em_health.db import stats as db_stats
     db_stats.refresh(args.database, args.views)
 
 
 def dev_create_stats_cmd(args):
-    from em_health.db_analyze import create_stats
+    from em_health.db.analyze import create_stats
     create_stats(args.database, args.force)
 
 
 def dev_import_uec_cmd(args):
-    from em_health.db_manager import import_uec
+    from em_health.db.manager import import_uec
     import_uec(args.database)
 
 

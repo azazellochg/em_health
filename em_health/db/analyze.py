@@ -27,7 +27,7 @@
 import os
 import psycopg
 
-from em_health.db_manager import DatabaseManager
+from em_health.db.manager import DatabaseManager
 from em_health.utils.tools import logger
 
 

@@ -27,7 +27,7 @@
 
 import os
 
-from em_health.fdw_manager import ForeignServer
+from em_health.fdw.base import ForeignServer
 from em_health.utils.tools import logger
 
 
