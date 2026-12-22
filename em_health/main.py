@@ -31,8 +31,7 @@ import subprocess
 from dotenv import load_dotenv
 from em_health import __version__
 from em_health.config import ENV_FILE, INSTRUMENTS_FILE, LOG_FILE
-
-HM_EXE = r"C:\Program Files (x86)\Thermo Scientific Health Monitor\HealthMonitorCmd.exe"
+from em_health.utils.hm_export_task import HM_EXE
 
 
 def import_cmd(args):
@@ -41,7 +40,7 @@ def import_cmd(args):
 
 
 def create_task_cmd(args):
-    from em_health.utils.create_task import main as func
+    from em_health.utils.hm_export_task import main as func
     func(args.exe, str(INSTRUMENTS_FILE))
 
 
@@ -49,7 +48,7 @@ def create_watcher_cmd(args):
     if not os.path.isdir(args.input):
         raise FileNotFoundError(f"Invalid directory: {args.input}")
 
-    from em_health.utils.create_service import main as func
+    from em_health.utils.systemd_unit import main as func
     func(module="em_health.utils.watcher",
          service_name="emhealth-importer",
          desc="EMHealth XML watchdog",
@@ -115,8 +114,8 @@ def dev_cmd(args):
         func(dbname, action)
 
     elif action == "create-service":
-        from em_health.utils.create_service import main as func
-        func(module="em_health.utils.system_stats",
+        from em_health.utils.systemd_unit import main as func
+        func(module="em_health.utils.collector",
              service_name="emhealth-collector",
              desc="EMHealth System Metrics Collector",
              restart=10,

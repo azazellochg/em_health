@@ -31,36 +31,28 @@ import json
 HM_EXE = r"C:\Program Files (x86)\Thermo Scientific Health Monitor\HealthMonitorCmd.exe"
 
 
-class CreateTaskCmd:
-    def __init__(self,
-                 json_info: dict,
-                 exe: str = HM_EXE):
-        """ Initialize the class.
-        :param json_info: dict with microscopes metadata
-        :param exe: executable path
-        """
-        self.microscopes = json_info
-        self.exe = exe
+def create_task(microscopes: list[dict], exe: str = HM_EXE) -> None:
+    """ Write a Windows batch file that exports Health Monitor data of all microscopes.
+    :param microscopes: list of dicts with microscopes metadata (instruments.json)
+    :param exe: Health Monitor executable path
+    """
+    task_file = "export_hm_data.cmd"
+    export_cmds = []
+    for m in microscopes:
+        instrument = m["instrument"]
+        server = m["server"]
+        if server is None:
+            print(f"Server IP not found for: {instrument}, skipping..")
+            continue
+        xml_file = str(m["serial"]) + "_data.xml"
+        export_cmds.append(f'call :RunExport {xml_file} {server} "{instrument}"')
+    export_cmd = "\n".join(export_cmds)
 
-    def create_task(self):
-        """ Create a daily task."""
-        task_file = "export_hm_data.cmd"
-        export_cmds = []
-        for m in self.microscopes:
-            instrument = m["instrument"]
-            server = m["server"]
-            if server is None:
-                print(f"Server IP not found for: {instrument}, skipping..")
-                continue
-            xml_file = str(m["serial"]) + "_data.xml"
-            export_cmds.append(f'call :RunExport {xml_file} {server} "{instrument}"')
-        export_cmd = "\n".join(export_cmds)
-
-        cmd = f"""
+    cmd = f"""
 setlocal enabledelayedexpansion
 
 rem === 1) Path to the EXE ===
-set HMEXE="{self.exe}"
+set HMEXE="{exe}"
 
 rem === 2) Output directory ===
 set OUTDIR=C:\\Exports
@@ -107,12 +99,12 @@ rem --end "2025-05-23 13:01:00 +01:00" (will be ignored when -r is used)
 rem --remove to overwrite old export files
 """
 
-        with open(task_file, "w", encoding="utf-8", newline="\r\n") as f:
-            f.write(cmd)
+    with open(task_file, "w", encoding="utf-8", newline="\r\n") as f:
+        f.write(cmd)
 
-        print(f"Created file: {os.path.abspath(task_file)}\n"
-              "Create a task in the Task Scheduler on a Windows system with Health Monitor "
-              "to run the above script periodically. See documentation for details.")
+    print(f"Created file: {os.path.abspath(task_file)}\n"
+          "Create a task in the Task Scheduler on a Windows system with Health Monitor "
+          "to run the above script periodically. See documentation for details.")
 
 
 def main(exe, json_fn):
@@ -131,6 +123,4 @@ def main(exe, json_fn):
         print(f"Failed to parse JSON file '{json_fn}': {str(e)}")
         sys.exit(1)
 
-    # Create a task
-    cmd = CreateTaskCmd(json_info, exe)
-    cmd.create_task()
+    create_task(json_info, exe)
