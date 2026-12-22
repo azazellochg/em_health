@@ -26,7 +26,6 @@
 
 import logging
 import logging.handlers
-import os
 import time
 from functools import wraps
 import shlex
@@ -34,13 +33,14 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from em_health.config import DEBUG
+
 try:
     from memory_profiler import memory_usage  # type: ignore[import-untyped]
     HAS_MEMORY_PROFILER = True
 except ImportError:
     HAS_MEMORY_PROFILER = False
 
-DEBUG = os.getenv("EMHEALTH_DEBUG", "false").lower() in ("true", "1", "yes")
 PG_LOG_LEVELS = {
     "DEBUG": logging.DEBUG,
     "LOG": logging.INFO,

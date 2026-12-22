@@ -28,6 +28,7 @@ import os
 import unittest
 from datetime import datetime as dt, timezone as tz
 
+from em_health.config import PG_EXEC
 from em_health.utils.import_xml import ImportXML
 from em_health.utils.tools import run_command
 from em_health.db_manager import DatabaseManager
@@ -45,7 +46,6 @@ JSON_INFO = [{
     "type": "tem",
     "server": "127.0.0.1"
 }]
-MANAGER = os.getenv("MANAGER_TYPE", "podman")
 
 
 def pg_prove(dbname: str, tests: str) -> None:
@@ -54,7 +54,7 @@ def pg_prove(dbname: str, tests: str) -> None:
     :param tests: test file path inside the container, may contain a glob pattern.
                   It is passed to the container shell as $2 and expanded there.
     """
-    run_command([MANAGER, "exec", "emhealth-db", "sh", "-c",
+    run_command([*PG_EXEC, "sh", "-c",
                  'pg_prove -d "$1" -U postgres $2', "sh", dbname, tests])
 
 

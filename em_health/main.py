@@ -28,10 +28,8 @@ import os
 import sys
 import argparse
 import subprocess
-from dotenv import load_dotenv
 from em_health import __version__
-from em_health.config import ENV_FILE, INSTRUMENTS_FILE, LOG_FILE
-from em_health.utils.hm_export_task import HM_EXE
+from em_health.config import ENV_FILE, INSTRUMENTS_FILE, LOG_FILE, HM_EXE, IMPORTER_SERVICE, COLLECTOR_SERVICE, DEBUG
 
 
 def import_cmd(args):
@@ -50,7 +48,7 @@ def create_watcher_cmd(args):
 
     from em_health.utils.systemd_unit import main as func
     func(module="em_health.utils.watcher",
-         service_name="emhealth-importer",
+         service_name=IMPORTER_SERVICE,
          desc="EMHealth XML watchdog",
          restart=10,
          i=os.path.abspath(args.input),
@@ -66,8 +64,7 @@ def test_cmd(args):
     import unittest
     from em_health.tests.test_app import TestEMHealth
     suite = unittest.TestLoader().loadTestsFromTestCase(TestEMHealth)
-    debug = os.getenv("EMHEALTH_DEBUG", "false").lower() in ("true", "1", "yes")
-    verbosity=2 if debug else 1
+    verbosity=2 if DEBUG else 1
     result = unittest.TextTestRunner(verbosity=verbosity).run(suite)
     if not result.wasSuccessful():
         raise SystemExit(1)
@@ -116,7 +113,7 @@ def dev_cmd(args):
     elif action == "create-service":
         from em_health.utils.systemd_unit import main as func
         func(module="em_health.utils.collector",
-             service_name="emhealth-collector",
+             service_name=COLLECTOR_SERVICE,
              desc="EMHealth System Metrics Collector",
              restart=10,
              f=args.fast,
@@ -261,7 +258,6 @@ def main():
     if args.command != "init":
         if not ENV_FILE.exists():
             sys.exit(f"{ENV_FILE} not found. Run 'emhealth init' first")
-        load_dotenv(dotenv_path=ENV_FILE)
         from em_health.utils.tools import setup_cli_logging
         setup_cli_logging(LOG_FILE)
 

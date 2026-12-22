@@ -106,7 +106,8 @@ def passwd(generate: bool = False) -> None:
     """Apply the passwords from config.env to the running database and Grafana.
     With generate=True, new random passwords are written to config.env first (the old file is kept as config.env.old).
     """
-    from em_health.utils.maintenance import MANAGER, PG_CONTAINER, GRAFANA_CONTAINER, compose_cmd
+    from em_health.config import MANAGER, PG_CONTAINER, GRAFANA_CONTAINER
+    from em_health.utils.maintenance import compose_cmd
     from em_health.utils.tools import logger, run_command
 
     if generate:

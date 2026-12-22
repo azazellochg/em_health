@@ -28,7 +28,7 @@ import os
 import sys
 import json
 
-HM_EXE = r"C:\Program Files (x86)\Thermo Scientific Health Monitor\HealthMonitorCmd.exe"
+from em_health.config import HM_EXE
 
 
 def create_task(microscopes: list[dict], exe: str = HM_EXE) -> None:

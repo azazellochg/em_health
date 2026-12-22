@@ -34,13 +34,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from psycopg.types.json import Jsonb
 
+from em_health.config import MANAGER, PG_CONTAINER, GRAFANA_CONTAINER, RENDERER_CONTAINER
 from em_health.db_analyze import DatabaseAnalyzer
 from em_health.utils.tools import logger, setup_service_logging
 
-
-MANAGER = os.getenv("MANAGER_TYPE", "podman")
-if MANAGER not in ["docker", "podman"]:
-    raise RuntimeError(f"Unsupported container manager: {MANAGER}")
 
 CPU_MODES = ("user", "system", "idle", "iowait")
 MEMORY_METRICS = {
@@ -56,11 +53,7 @@ ALLOWED_FSTYPES = [
     "btrfs",
     "zfs"
 ]
-CONTAINERS = [
-    "emhealth-db",
-    "emhealth-grafana",
-    "emhealth-renderer"
-]
+CONTAINERS = [PG_CONTAINER, GRAFANA_CONTAINER, RENDERER_CONTAINER]
 
 
 # ------ Metrics funcs ----------------------------------------------------------------------------
@@ -390,7 +383,7 @@ def get_pgdata_bytes():
             [
                 *manager_cmd,
                 "exec",
-                "emhealth-db",
+                PG_CONTAINER,
                 "sh",
                 "-c",
                 'du -s $PGDATA/log $PGDATA/pg_wal $PGDATA /backups',

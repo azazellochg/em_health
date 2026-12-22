@@ -6,7 +6,10 @@ Most of the logic is in SQL (`em_health/sql/`). Python is the CLI, the importer 
 
 ## Environment
 - Linux only. Users install with `pip install em_health`, developers with `pip install -e .` from a git
-  clone. Both must work: never find files relative to the repo root. All paths are in `em_health/config.py`.
+  clone. Both must work: never find files relative to the repo root.
+- `em_health/config.py` holds all paths and shared constants (container, volume and service names, `MANAGER`,
+  `COMPOSE`, DB host/port, `SCHEMA_VERSION`, `HM_EXE`, `DEBUG`, `BACKUP_HOST_PATH`). It loads `config.env` when imported,
+  so services and CLI see the same values. Add new constants there, not in new modules.
 - Site files (edited by the user) are in the config dir `$EMHEALTH_CONFIG` (default `~/.config/emhealth`):
   `config.env`, `instruments.json` and `emhealth.log`. `emhealth init` creates them from
   `em_health/docker/config_example.env` (with random passwords) and `em_health/instruments_example.json`
@@ -25,7 +28,7 @@ Most of the logic is in SQL (`em_health/sql/`). Python is the CLI, the importer 
   Run compose only through `emhealth compose ...` / `maintenance.compose_cmd()`, which add `-f` and `--env-file`.
   Variables already in the process environment win over `--env-file`: reload `config.env` after changing it.
 - Only the CLI logs to `emhealth.log` (`setup_cli_logging`, weekly rotation). The systemd services
-  (`python -m em_health.utils.watcher|system_stats`, units from `create-watcher`/`dev create-service`) log to the journal.
+  (`python -m em_health.utils.watcher|collector`, units from `create-watcher`/`dev create-service`) log to the journal.
 - Python `>=3.11,<3.16`.
 
 ## Containers
@@ -60,7 +63,7 @@ ruff check && mypy                                       # lint and type check (
 | App | `em_health/__init__.py` (`__version__`) | `pyproject.toml` and `docs/conf.py` read it. Add a `docs/changelog.rst` entry. |
 | Docker image tag | `em_health/docker/compose.yaml` (`timescaledb` image) | Independent of the app version. Bump it whenever `em_health/docker/Dockerfile` changes. The publish workflow refuses to overwrite an existing tag. |
 | Image components | `ARG` lines in `em_health/docker/Dockerfile` | `PG_IMAGE` (`postgres:<version>-<distro>@sha256:<digest>`, update tag and digest together), `TS_VERSIONS` (space-separated and quoted; all are built so old backups can be restored, the last one is the default), `TLK_VERSION`, `TDS_VERSION`. CI reads these lines with `sed` for the GHCR description, so keep the `ARG NAME=value` format. |
-| DB schema | the highest `em_health/sql/migrations/NNN.sql` | `db_client.SCHEMA_VERSION`, `init-db.sh` and `reset-db.sh` all work it out from the file names. Every `PgClient` connection checks `public.schema_info` against it (only `migrate()` passes `check_schema=False`). |
+| DB schema | the highest `em_health/sql/migrations/NNN.sql` | `config.SCHEMA_VERSION`, `init-db.sh` and `reset-db.sh` all work it out from the file names. Every `PgClient` connection checks `public.schema_info` against it (only `migrate()` passes `check_schema=False`). |
 
 ## Schema changes
 - Add a new `em_health/sql/migrations/NNN.sql` (3 digits). Follow the existing files: check

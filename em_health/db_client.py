@@ -33,13 +33,11 @@ from typing import Literal, Any
 import psycopg
 from psycopg import sql
 
-from em_health.config import SQL_DIR
+from em_health.config import SQL_DIR, SCHEMA_VERSION, PG_HOST, PG_PORT
 from em_health.utils.tools import logger, PG_LOG_LEVELS
 
 # psql-style quoted variable, e.g. :'var_data_chunk_size'
 SQL_VARIABLE_RE = re.compile(r":'(var_\w+)'")
-# Latest schema version = highest migrations/NNN.sql (same rule as init-db.sh and reset-db.sh)
-SCHEMA_VERSION = max(int(p.stem) for p in (SQL_DIR / "migrations").glob("[0-9][0-9][0-9].sql"))
 
 
 class BaseDBClient(ABC):
@@ -107,8 +105,8 @@ class BaseDBClient(ABC):
 class PgClient(BaseDBClient):
     """ PostgreSQL DB client. """
     def __init__(self, db_name: str, **kwargs):
-        super().__init__(db_name, 5432, **kwargs)
-        self.host = 'localhost'
+        super().__init__(db_name, PG_PORT, **kwargs)
+        self.host = PG_HOST
 
     @staticmethod
     def postgres_notice_handler(notice):

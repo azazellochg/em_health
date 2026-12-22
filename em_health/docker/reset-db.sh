@@ -31,7 +31,7 @@ SQL
 fi
 
 if [ "$do_init" -eq 1 ]; then
-    # Latest schema version = highest /sql/migrations/NNN.sql (same rule as em_health/db_client.py)
+    # Latest schema version = highest /sql/migrations/NNN.sql (same rule as em_health/config.py)
     schema_version=$(ls /sql/migrations | awk -F. '/^[0-9][0-9][0-9]\.sql$/ { v = $1 + 0; if (v > max) max = v } END { if (max) print max }')
     if [ -z "$schema_version" ]; then
         echo "Error: no migrations found in /sql/migrations" >&2

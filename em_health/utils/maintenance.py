@@ -24,29 +24,15 @@
 # *
 # **************************************************************************
 
-import os
 import re
 import subprocess
-import sys
 from datetime import datetime
 from pathlib import Path
 from packaging.version import Version
 
-from em_health.config import COMPOSE_FILE, ENV_FILE
-from em_health.db_client import SCHEMA_VERSION
+from em_health.config import (COMPOSE_FILE, ENV_FILE, SCHEMA_VERSION, MANAGER, COMPOSE, GRAFANA_CONTAINER,
+                              GRAFANA_VOLUME, PG_EXEC, BACKUP_HOST_PATH, IMPORTER_SERVICE, COLLECTOR_SERVICE)
 from em_health.utils.tools import logger, run_command
-
-MANAGER = os.getenv("MANAGER_TYPE", "podman")
-
-if MANAGER not in ("docker", "podman"):
-    raise RuntimeError(f"Unsupported MANAGER_TYPE '{MANAGER}', use 'docker' or 'podman'")
-
-# podman-compose is a dependency: run it with this Python, so it's found also when the venv is not activated
-COMPOSE = [sys.executable, "-m", "podman_compose"] if MANAGER == "podman" else ["docker", "compose"]
-PG_CONTAINER = "emhealth-db"
-GRAFANA_CONTAINER = "emhealth-grafana"
-PG_EXEC = [MANAGER, "exec", PG_CONTAINER]
-BACKUP_HOST_PATH = Path(os.getenv("BACKUP_DIR", "/backups"))
 
 PG_BACKUP_RE = re.compile(r"pg_(?P<dbname>tem|sem)_(?P<pg_version>\d+)_(?P<ts_version>\d+(?:\.\d+)*)_\d{8}_\d{6}\.dump")
 GRAFANA_BACKUP_RE = re.compile(r"grafana_\d{8}_\d{6}\.db")
@@ -160,7 +146,7 @@ def restore(backup_file: Path, target_db: str, is_grafana: bool = False) -> None
             [MANAGER, "stop", GRAFANA_CONTAINER],
             # The file name is passed to the script as $1, it is never pasted into the script text
             [MANAGER, "run", "--rm",
-             "-v", "emhealth_grafana-storage:/var/lib/grafana",
+             "-v", f"{GRAFANA_VOLUME}:/var/lib/grafana",
              "-v", f"{BACKUP_HOST_PATH}:/backups:ro",
              "busybox", "sh", "-c",
              'cp "/backups/$1" /var/lib/grafana/grafana.db && chown 472:root /var/lib/grafana/grafana.db',
@@ -252,9 +238,10 @@ def update() -> None:
 
     # running services still use the old code: restart them (try-restart skips stopped ones)
     try:
-        run_command(["systemctl", "--user", "try-restart", "emhealth-importer.service", "emhealth-collector.service"])
+        run_command(["systemctl", "--user", "try-restart", f"{IMPORTER_SERVICE}.service", f"{COLLECTOR_SERVICE}.service"])
     except (OSError, subprocess.CalledProcessError):
-        logger.warning("Could not restart the emhealth-importer and emhealth-collector services, restart them manually")
+        logger.warning("Could not restart the %s and %s services, restart them manually",
+                       IMPORTER_SERVICE, COLLECTOR_SERVICE)
 
     logger.info("Finished updating")
 
