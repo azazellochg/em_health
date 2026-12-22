@@ -300,27 +300,30 @@ class DatabaseManager(PgClient):
         logger.debug("Removed %s chunks from events.data; %s rows from uec.errors", chunks_dropped[0], self.cur.rowcount)
 
 
-def main(dbname, action, days=None):
-    if action == "erase":
-        print(f"!!! WARNING: You are about to DELETE ALL DATA from database {dbname} !!!")
-        confirm = input("Type YES to continue: ")
-        if confirm != "YES":
-            print("Aborted.")
-            return
-        logger.info("Deleting ALL data from database %s", dbname)
+def erase(dbname: str) -> None:
+    """ Delete all data from a database (asks for confirmation). """
+    print(f"!!! WARNING: You are about to DELETE ALL DATA from database {dbname} !!!")
+    confirm = input("Type YES to continue: ")
+    if confirm != "YES":
+        print("Aborted.")
+        return
+    logger.info("Deleting ALL data from database %s", dbname)
 
-        from em_health.utils.maintenance import erase_db
-        erase_db(dbname, do_init=True)
+    from em_health.utils.maintenance import erase_db
+    erase_db(dbname, do_init=True)
 
-    elif action == "prune":
-        with DatabaseManager(dbname) as db:
-            logger.info("Deleting data older than %d days from database %s", days, dbname)
-            db.prune_data(days)
 
-    elif action == "import-uec":
-        if dbname == "sem":
-            logger.error("SEM instruments do not have UEC")
-            return
-        else:
-            with DatabaseManager("tem") as db:
-                db.import_uec()
+def prune(dbname: str, days: int) -> None:
+    """ Delete data older than the given number of days. """
+    with DatabaseManager(dbname) as db:
+        logger.info("Deleting data older than %d days from database %s", days, dbname)
+        db.prune_data(days)
+
+
+def import_uec(dbname: str) -> None:
+    """ Import UECs from the microscopes (TEM only). """
+    if dbname == "sem":
+        logger.error("SEM instruments do not have UEC")
+        return
+    with DatabaseManager("tem") as db:
+        db.import_uec()

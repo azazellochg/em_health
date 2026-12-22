@@ -31,11 +31,26 @@ import json
 from em_health.config import HM_EXE
 
 
-def create_task(microscopes: list[dict], exe: str = HM_EXE) -> None:
-    """ Write a Windows batch file that exports Health Monitor data of all microscopes.
-    :param microscopes: list of dicts with microscopes metadata (instruments.json)
+def create_task(json_fn: str, exe: str = HM_EXE) -> None:
+    """ Write a Windows batch file (in the current folder) that exports Health Monitor data of all microscopes.
+    :param json_fn: instruments.json with microscopes metadata
     :param exe: Health Monitor executable path
     """
+    # Validate JSON file
+    if not (os.path.exists(json_fn) and json_fn.endswith(".json")):
+        print(f"Settings file '{json_fn}' not found or is not a .json file.")
+        sys.exit(1)
+
+    try:
+        with open(json_fn, encoding="utf-8") as f:
+            microscopes = json.load(f)
+            if not microscopes:
+                print(f"Settings file '{json_fn}' is empty or invalid")
+                sys.exit(1)
+    except json.JSONDecodeError as e:
+        print(f"Failed to parse JSON file '{json_fn}': {str(e)}")
+        sys.exit(1)
+
     task_file = "export_hm_data.cmd"
     export_cmds = []
     for m in microscopes:
@@ -105,22 +120,3 @@ rem --remove to overwrite old export files
     print(f"Created file: {os.path.abspath(task_file)}\n"
           "Create a task in the Task Scheduler on a Windows system with Health Monitor "
           "to run the above script periodically. See documentation for details.")
-
-
-def main(exe, json_fn):
-    # Validate JSON file
-    if not (os.path.exists(json_fn) and json_fn.endswith(".json")):
-        print(f"Settings file '{json_fn}' not found or is not a .json file.")
-        sys.exit(1)
-
-    try:
-        with open(json_fn, encoding="utf-8") as f:
-            json_info = json.load(f)
-            if not json_info:
-                print(f"Settings file '{json_fn}' is empty or invalid")
-                sys.exit(1)
-    except json.JSONDecodeError as e:
-        print(f"Failed to parse JSON file '{json_fn}': {str(e)}")
-        sys.exit(1)
-
-    create_task(json_info, exe)

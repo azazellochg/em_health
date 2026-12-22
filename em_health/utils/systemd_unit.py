@@ -31,7 +31,7 @@ from pathlib import Path
 from em_health.config import CONFIG_DIR, ENV_FILE
 
 
-def main(module: str,
+def write_unit(module: str,
          service_name: str,
          desc: str,
          restart: int = 10,

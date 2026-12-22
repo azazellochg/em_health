@@ -271,7 +271,7 @@ class ImportXML:
             return None, None
 
 
-def main(xml_fn, json_fn):
+def import_file(xml_fn, json_fn):
     """ Import one XML file. Raises on a bad settings or XML file (the watcher logs it and goes on). """
     if not (os.path.exists(json_fn) and json_fn.endswith(".json")):
         raise FileNotFoundError(f"Settings file '{json_fn}' not found or is not a .json file")

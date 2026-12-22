@@ -348,18 +348,26 @@ class StatsManager(DatabaseManager):
             print(f"{name:<{width}}  {s.kind:<5}  {state:<7}  {refresh:<8}  {', '.join(s.deps) or '-'}")
 
 
-def main(dbname: str, action: str, views: list[str] | None = None, force: bool = False) -> None:
+def list_views(dbname: str) -> None:
     with StatsManager(dbname) as db:
-        if action == "list":
-            db.list_views()
-            return
+        db.list_views()
 
-        names = resolve(dbname, views or [])
-        # creating and refreshing reads all raw data: give sorts/hashes in this session more memory
+
+def create(dbname: str, views: list[str], force: bool = False) -> None:
+    """ Create missing or changed views (force: drop and recreate them). """
+    with StatsManager(dbname) as db:
+        # creating reads all raw data: give sorts/hashes in this session more memory
         db.run_query("SET work_mem = '256MB'")
-        if action == "create":
-            db.create(names, force=force)
-        elif action == "drop":
-            db.drop(names)
-        elif action == "refresh":
-            db.refresh(names)
+        db.create(resolve(dbname, views), force=force)
+
+
+def drop(dbname: str, views: list[str]) -> None:
+    with StatsManager(dbname) as db:
+        db.drop(resolve(dbname, views))
+
+
+def refresh(dbname: str, views: list[str]) -> None:
+    with StatsManager(dbname) as db:
+        # refreshing reads all raw data: give sorts/hashes in this session more memory
+        db.run_query("SET work_mem = '256MB'")
+        db.refresh(resolve(dbname, views))

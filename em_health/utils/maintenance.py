@@ -227,14 +227,14 @@ def update() -> None:
     restore(grafana_backup, "grafana", is_grafana=True)
 
     # update stats for pganalyze
-    from em_health.db_analyze import main as func
-    func("tem", "create-stats")
-    func("sem", "create-stats")
+    from em_health.db_analyze import create_stats
+    create_stats("tem")
+    create_stats("sem")
 
     # create statistics views that are new or were dropped by a migration
-    from em_health.db_stats import main as stats_func
-    stats_func("tem", "create", ["all"])
-    stats_func("sem", "create", ["all"])
+    from em_health import db_stats
+    db_stats.create("tem", ["all"])
+    db_stats.create("sem", ["all"])
 
     # running services still use the old code: restart them (try-restart skips stopped ones)
     try:
@@ -284,35 +284,25 @@ def migrate(dbname: str):
             db.run_query("GRANT CONNECT ON DATABASE {dbname} TO PUBLIC", {"dbname": dbname})
 
 
-def main(action: str, dbname: str = "tem") -> None:
-    """Run update/backup/restore interactively."""
-    if action == "update":
-        update()
+def restore_interactive(dbname: str) -> None:
+    """Ask for confirmation and a backup file, then restore it."""
+    confirm = input(f"Restoring will DELETE existing {dbname} database.\nType YES to continue: ")
+    if confirm != "YES":
+        print("Restore aborted by user.")
+        return
 
-    elif action == "migrate":
-        migrate(dbname)
+    backups = list_backups(dbname)
+    if not backups:
+        print("No backups found.")
+        return
 
-    elif action == "backup":
-        _ = backup(dbname)
+    print("Available backups:")
+    for i, f in enumerate(backups, 1):
+        print(f"{i}. {f}")
 
-    elif action == "restore":
-        confirm = input(f"Restoring will DELETE existing {dbname} database.\nType YES to continue: ")
-        if confirm != "YES":
-            print("Restore aborted by user.")
-            return
+    choice = input(f"Select a backup to restore (1-{len(backups)}): ").strip()
+    if not choice.isdigit() or not (1 <= int(choice) <= len(backups)):
+        print("Invalid backup choice.")
+        return
 
-        backups = list_backups(dbname)
-        if not backups:
-            print("No backups found.")
-            return
-
-        print("Available backups:")
-        for i, f in enumerate(backups, 1):
-            print(f"{i}. {f}")
-
-        choice = input(f"Select a backup to restore (1-{len(backups)}): ").strip()
-        if not choice.isdigit() or not (1 <= int(choice) <= len(backups)):
-            print("Invalid backup choice.")
-            return
-
-        restore(backups[int(choice) - 1], dbname)
+    restore(backups[int(choice) - 1], dbname)

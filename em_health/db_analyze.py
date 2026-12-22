@@ -91,26 +91,26 @@ class DatabaseAnalyzer(DatabaseManager):
         logger.info("Scheduled pganalyze jobs")
 
 
-def main(dbname, action, force=False):
-    if action == "create-stats":
-        with DatabaseAnalyzer(dbname, username="pganalyze", password="POSTGRES_PGANALYZE_PASSWORD") as db:
-            db.delete_jobs()
+def create_stats(dbname: str, force: bool = False) -> None:
+    """ Create the pganalyze tables, functions, views and jobs (force: drop the collected data first). """
+    with DatabaseAnalyzer(dbname, username="pganalyze", password="POSTGRES_PGANALYZE_PASSWORD") as db:
+        db.delete_jobs()
 
-            if force:  # erase all data
-                db.run_query("""
-                    DROP TABLE IF EXISTS pganalyze.database_stats CASCADE;
-                    DROP TABLE IF EXISTS pganalyze.table_stats CASCADE;
-                    DROP TABLE IF EXISTS pganalyze.index_stats CASCADE;
-                    DROP TABLE IF EXISTS pganalyze.vacuum_stats CASCADE;
-                    DROP TABLE IF EXISTS pganalyze.io_stats CASCADE;
-                    DROP TABLE IF EXISTS pganalyze.queries CASCADE;
-                    DROP TABLE IF EXISTS pganalyze.stat_statements CASCADE;
-                    DROP TABLE IF EXISTS pganalyze.stat_explains CASCADE;
-                    DROP TABLE IF EXISTS pganalyze.sys_info CASCADE;
-                    DROP TABLE IF EXISTS pganalyze.sys_stats CASCADE;
-                """)
-                db.create_tables()
+        if force:  # erase all data
+            db.run_query("""
+                DROP TABLE IF EXISTS pganalyze.database_stats CASCADE;
+                DROP TABLE IF EXISTS pganalyze.table_stats CASCADE;
+                DROP TABLE IF EXISTS pganalyze.index_stats CASCADE;
+                DROP TABLE IF EXISTS pganalyze.vacuum_stats CASCADE;
+                DROP TABLE IF EXISTS pganalyze.io_stats CASCADE;
+                DROP TABLE IF EXISTS pganalyze.queries CASCADE;
+                DROP TABLE IF EXISTS pganalyze.stat_statements CASCADE;
+                DROP TABLE IF EXISTS pganalyze.stat_explains CASCADE;
+                DROP TABLE IF EXISTS pganalyze.sys_info CASCADE;
+                DROP TABLE IF EXISTS pganalyze.sys_stats CASCADE;
+            """)
+            db.create_tables()
 
-            db.create_funcs()
-            db.create_views()
-            db.schedule_jobs()
+        db.create_funcs()
+        db.create_views()
+        db.schedule_jobs()

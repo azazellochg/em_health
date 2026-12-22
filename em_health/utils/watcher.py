@@ -34,7 +34,7 @@ from watchdog.observers.polling import PollingObserver
 from watchdog.events import PatternMatchingEventHandler
 
 from em_health.config import INSTRUMENTS_FILE
-from em_health.utils.import_xml import main as import_main
+from em_health.utils.import_xml import import_file
 from em_health.utils.tools import logger, setup_service_logging
 
 
@@ -198,7 +198,7 @@ class FileWatcher:
     def process_file(self, filepath: str):
         """Import a stable XML file."""
         try:
-            import_main(filepath, self.json_fn)
+            import_file(filepath, self.json_fn)
         except Exception:
             logger.exception("Error importing %s", filepath)
         finally:
