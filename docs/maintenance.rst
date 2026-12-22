@@ -30,26 +30,46 @@ Our suggestion is to setup a cron job on the host to periodically run full and i
 
 By default we keep 2 full backups and archive WAL continuously. See `em_health/docker/pgbackrest.conf` for details.
 
-To test the point-in-time recovery (PITR):
+Point-in-time recovery (PITR) restores the whole cluster (both `tem` and `sem`) to a given time.
+First check that a backup finished before the target time and that WAL is archived up to it:
 
 .. code-block::
 
-    emhealth compose down
-    podman volume create emhealth_pgdata_restored
+    podman exec emhealth-db pgbackrest --stanza=main info
+
+Then stop the stack (without `-v`, which would delete the database volume) and restore into the existing volume.
+`--delta` keeps unchanged files and replaces the rest:
+
+.. code-block::
+
+    IMAGE=$(podman container inspect -f '{{.ImageName}}' emhealth-db)
     EMHEALTH_DOCKER=$(python -c "from em_health.config import DOCKER_DIR; print(DOCKER_DIR)")
-    export BACKUP_DIR="..."
+    BACKUP_DIR=$(python -c "from em_health.config import BACKUP_HOST_PATH; print(BACKUP_HOST_PATH)")
+    emhealth compose down
     podman run --rm \
-        -v emhealth_pgdata_restored:/var/lib/postgresql/18/docker \
+        -v emhealth_pgdata:/var/lib/postgresql/18/docker \
         -v "${BACKUP_DIR}:/backups" \
         -v "${EMHEALTH_DOCKER}/pgbackrest.conf:/etc/pgbackrest.conf:ro" \
         --entrypoint pgbackrest \
-        ghcr.io/azazellochg/timescaledb:0.1a11 \
-        --stanza=main \
-        --pg1-path=/var/lib/postgresql/18/docker \
+        "${IMAGE}" \
+        --stanza=main --delta \
         --type=time \
         --target="2026-10-03 15:36:59+01" \
         --target-action=promote \
         restore
+    emhealth compose up -d
+
+Check that the recovery stopped at the target time and the server is ready:
+
+.. code-block::
+
+    podman exec emhealth-db sh -c 'grep -hE "recovery stopping|new timeline|ready to accept" /var/lib/postgresql/18/docker/log/*.csv'
+
+If the restore fails halfway, run it again. The server continues on a new timeline: run a full backup afterwards
+(`podman exec emhealth-db pgbackrest --stanza=main --type=full backup`).
+
+To test a recovery without touching the database, restore into a new volume instead
+(`podman volume create emhealth_pgdata_restored`, then mount it in place of `emhealth_pgdata` and leave out `--delta`).
 
 For Grafana, we simply backup its SQLite database file:
 
