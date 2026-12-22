@@ -1,9 +1,9 @@
 name: Build & Publish Docker Image To GHCR
 
 # Image versioning is independent of the Python package version:
-#   - image tag:          docker/compose.yaml (services.timescaledb.image)
-#   - component versions: ARG lines in docker/Dockerfile
-# Bump the tag in compose.yaml whenever docker/Dockerfile changes, then run this workflow.
+#   - image tag:          em_health/docker/compose.yaml (services.timescaledb.image)
+#   - component versions: ARG lines in em_health/docker/Dockerfile
+# Bump the tag in compose.yaml whenever em_health/docker/Dockerfile changes, then run this workflow.
 
 on:
   workflow_dispatch:
@@ -30,9 +30,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          df=docker/Dockerfile
+          df=em_health/docker/Dockerfile
 
-          image_tag=$(yq '.services.timescaledb.image | split(":") | .[-1]' docker/compose.yaml)
+          image_tag=$(yq '.services.timescaledb.image | split(":") | .[-1]' em_health/docker/compose.yaml)
           pg=$(sed -n 's/^ARG PG_IMAGE=.*postgres:\([0-9][0-9.]*[0-9]\).*/\1/p' "$df")
           ts=$(sed -n 's/^ARG TS_VERSIONS="\(.*\)"$/\1/p' "$df" | awk '{print $NF}')  # last = default version
           tlk=$(sed -n 's/^ARG TLK_VERSION=//p' "$df")
@@ -40,7 +40,7 @@ jobs:
 
           for name in image_tag pg ts tlk tds; do
             if [ -z "${!name}" ] || [ "${!name}" = "null" ]; then
-              echo "::error::Could not read '$name' from docker/compose.yaml or docker/Dockerfile"
+              echo "::error::Could not read '$name' from em_health/docker/compose.yaml or em_health/docker/Dockerfile"
               exit 1
             fi
           done
@@ -74,7 +74,7 @@ jobs:
           IMAGE_TAG: ${{ steps.vars.outputs.image_tag }}
         run: |
           if docker buildx imagetools inspect "${IMAGE_NAME}:${IMAGE_TAG}" > /dev/null 2>&1; then
-            echo "::error::${IMAGE_NAME}:${IMAGE_TAG} already exists. Bump the image tag in docker/compose.yaml."
+            echo "::error::${IMAGE_NAME}:${IMAGE_TAG} already exists. Bump the image tag in em_health/docker/compose.yaml."
             exit 1
           fi
 
@@ -97,8 +97,8 @@ jobs:
         env:
           DOCKER_BUILD_RECORD_UPLOAD: false
         with:
-          context: docker
-          file: docker/Dockerfile
+          context: em_health/docker
+          file: em_health/docker/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

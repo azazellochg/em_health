@@ -60,22 +60,24 @@ Installation
 
        conda create -y -n emhealth python=3.15
        conda activate emhealth
-       git clone https://github.com/azazellochg/em_health
-       cd em_health
-       pip install -e .
+       pip install em_health
 
-2. Copy `docker/.env_example` into `docker/.env` and set secure passwords and tokens. Make sure **BACKUP_DIR** exists and has 777 permissions, since the containers need to write into this host folder. Detailed instructions can be found `here <advanced_setup.html#security-configuration>`_.
+   For development, install from a git clone instead: ``git clone https://github.com/azazellochg/em_health``, ``cd em_health``, ``pip install -e .``
+
+2. Create the configuration folder `~/.config/emhealth` (set **EMHEALTH_CONFIG** to use another folder):
+
+   .. code-block::
+
+       emhealth init
+
+   This creates `config.env` with new random passwords and an example `instruments.json`. Edit `config.env`: set **MANAGER_TYPE** (podman or docker) and make sure **BACKUP_DIR** exists and has 777 permissions, since the containers need to write into this host folder. Detailed instructions can be found `here <advanced_setup.html#security-configuration>`_.
 3. Launch containers:
 
    .. code-block::
 
-       docker compose -f docker/compose.yaml up -d
+       emhealth compose up -d
 
-   or if you are running Podman
-
-   .. code-block::
-
-       podman-compose -f docker/compose.yaml up -d
+.. note:: The containers use SQL and Grafana files from the Python environment where EMHealth is installed. If you delete or recreate that environment, the containers will not start. Install EMHealth again and run ``emhealth compose up -d``.
 
 Data Import
 ^^^^^^^^^^^
@@ -98,12 +100,12 @@ d. Press **Save**.
 .. note:: If you select a very large date range, the export may fail. Also, new systems like Krios G4 have thousands of parameters, you should split export to several shorter time ranges.
 
 2. Transfer file.xml to Linux PC and compress it using GZIP (`gzip file.xml`). This reduces the file size by over 10 times.
-3. Configure instruments in `instruments.json`. See `help <advanced_setup.html#instruments-configuration>`_ for details
+3. Configure instruments in `~/.config/emhealth/instruments.json`. See `help <advanced_setup.html#instruments-configuration>`_ for details
 4. Run import (this may take a few minutes depending on the number of parameters and amount of data):
 
    .. code-block::
 
-       emhealth import -i /path/to/file.xml.gz -s em_health/instruments.json
+       emhealth import -i /path/to/file.xml.gz
 
 5. If necessary, repeat export and import steps for other instruments.
 
@@ -114,9 +116,9 @@ Automated Import Setup
 
    .. code-block::
 
-       emhealth create-task -s em_health/instruments.json
+       emhealth create-task
 
-2. Open `export_hm_data.cmd` and change **OUTDIR** value to a full path pointing to a shared location, available from Linux PC. Make sure the file name terminates with \*_data.xml
+2. Open `export_hm_data.cmd` (created in the current folder) and change **OUTDIR** value to a full path pointing to a shared location, available from Linux PC. Make sure the file name terminates with \*_data.xml
 3. [Windows] Copy the script to Windows PC. Create a new task in Task Scheduler to trigger the generated script every 30 min indefinitely. The script will keep overwriting the output xml files. See `advanced setup <advanced_setup.html#creating-a-windows-task>`_ for details
 
 .. note:: The task will run only when a user is logged on. This is because in Windows the network drives are mounted on a per-user basis.
@@ -125,7 +127,7 @@ Automated Import Setup
 
    .. code-block::
 
-       emhealth create-watcher -i /path/to/xml/dir -s em_health/instruments.json -t 300
+       emhealth create-watcher -i /path/to/xml/dir -t 300
 
 5. Enable created user service which will run in the background:
 

@@ -28,28 +28,48 @@ Our suggestion is to setup a cron job on the host to periodically run full and i
     # Incremental backup Monday-Saturday at 02:00
     0 2 * * 1-6 /usr/bin/podman exec emhealth-db pgbackrest --stanza=main --type=incr backup >> $HOME/emhealth-backup.log 2>&1
 
-By default we keep 2 full backups and archive WAL continuously. See `docker/pgbackrest.conf` for details.
+By default we keep 2 full backups and archive WAL continuously. See `em_health/docker/pgbackrest.conf` for details.
 
-To test the point-in-time recovery (PITR):
+Point-in-time recovery (PITR) restores the whole cluster (both `tem` and `sem`) to a given time.
+First check that a backup finished before the target time and that WAL is archived up to it:
 
 .. code-block::
 
-    cd em_health
-    podman-compose -f docker/compose.yaml down
-    podman volume create emhealth_pgdata_restored
-    export BACKUP_DIR="..."
+    podman exec emhealth-db pgbackrest --stanza=main info
+
+Then stop the stack (without `-v`, which would delete the database volume) and restore into the existing volume.
+`--delta` keeps unchanged files and replaces the rest:
+
+.. code-block::
+
+    IMAGE=$(podman container inspect -f '{{.ImageName}}' emhealth-db)
+    EMHEALTH_DOCKER=$(python -c "from em_health.config import DOCKER_DIR; print(DOCKER_DIR)")
+    BACKUP_DIR=$(python -c "from em_health.config import BACKUP_HOST_PATH; print(BACKUP_HOST_PATH)")
+    emhealth compose down
     podman run --rm \
-        -v emhealth_pgdata_restored:/var/lib/postgresql/18/docker \
+        -v emhealth_pgdata:/var/lib/postgresql/18/docker \
         -v "${BACKUP_DIR}:/backups" \
-        -v "$(pwd)/docker/pgbackrest.conf:/etc/pgbackrest.conf:ro" \
+        -v "${EMHEALTH_DOCKER}/pgbackrest.conf:/etc/pgbackrest.conf:ro" \
         --entrypoint pgbackrest \
-        ghcr.io/azazellochg/timescaledb:0.1a11 \
-        --stanza=main \
-        --pg1-path=/var/lib/postgresql/18/docker \
+        "${IMAGE}" \
+        --stanza=main --delta \
         --type=time \
         --target="2026-10-03 15:36:59+01" \
         --target-action=promote \
         restore
+    emhealth compose up -d
+
+Check that the recovery stopped at the target time and the server is ready:
+
+.. code-block::
+
+    podman exec emhealth-db sh -c 'grep -hE "recovery stopping|new timeline|ready to accept" /var/lib/postgresql/18/docker/log/*.csv'
+
+If the restore fails halfway, run it again. The server continues on a new timeline: run a full backup afterwards
+(`podman exec emhealth-db pgbackrest --stanza=main --type=full backup`).
+
+To test a recovery without touching the database, restore into a new volume instead
+(`podman volume create emhealth_pgdata_restored`, then mount it in place of `emhealth_pgdata` and leave out `--delta`).
 
 For Grafana, we simply backup its SQLite database file:
 
@@ -86,8 +106,8 @@ Updating
 
 Due to Timescale extension, updating the database might get complicated, we recommend the procedure below:
 
-1. Run `git pull origin master` from the installation folder. This will update the python package and current schema version
-2. Run `emhealth update`. For each database, this will try to:
+1. Upgrade the package: `pip install -U em_health` (or `git pull origin master` in a git clone). This will update the python package and current schema version
+2. Run `emhealth update` straight away, before any other `emhealth` command: the running containers keep using the SQL and Grafana files of the old package until the update recreates them. For each database, this will try to:
 
     * backup Grafana db
     * migrate the current tem/sem schemas to the latest version
@@ -98,6 +118,7 @@ Due to Timescale extension, updating the database might get complicated, we reco
     * upgrade Timescale and other extensions
     * re-run `emhealth dev create-stats` for pganalyze
     * create the statistics views that are new, changed or were dropped by a migration (`emhealth stats create all`)
+    * restart the importer and collector services if they are running
 
 Updating PostgreSQL from v17 to v18
 -----------------------------------

@@ -28,10 +28,11 @@ import os
 import unittest
 from datetime import datetime as dt, timezone as tz
 
+from em_health.config import PG_EXEC
 from em_health.utils.import_xml import ImportXML
 from em_health.utils.tools import run_command
-from em_health.db_manager import DatabaseManager
-from em_health import db_stats
+from em_health.db.manager import DatabaseManager
+from em_health.db import stats as db_stats
 
 
 TEST_SERIAL = 9999
@@ -43,10 +44,8 @@ JSON_INFO = [{
     "model": "Test instrument",
     "name": "Test",
     "type": "tem",
-    "template": "krios",
     "server": "127.0.0.1"
 }]
-MANAGER = os.getenv("MANAGER_TYPE", "podman")
 
 
 def pg_prove(dbname: str, tests: str) -> None:
@@ -55,7 +54,7 @@ def pg_prove(dbname: str, tests: str) -> None:
     :param tests: test file path inside the container, may contain a glob pattern.
                   It is passed to the container shell as $2 and expanded there.
     """
-    run_command([MANAGER, "exec", "emhealth-db", "sh", "-c",
+    run_command([*PG_EXEC, "sh", "-c",
                  'pg_prove -d "$1" -U postgres $2', "sh", dbname, tests])
 
 
@@ -155,8 +154,8 @@ class TestEMHealth(unittest.TestCase):
                                                                       "events.sem_beamtime_daily",
                                                                       "events.sem_ppal_base_daily",
                                                                       "events.sem_chamber_base_daily"})
-        self.assertEqual(db_stats.ordered(sem, db_stats.upstream(sem, ["events.sem_pressure_monthly"])),
-                         ["events.sem_pressure_hourly", "events.sem_pressure_daily", "events.sem_pressure_monthly"])
+        self.assertEqual(db_stats.ordered(sem, db_stats.upstream(sem, ["events.sem_cryocycles"])),
+                         ["events.sem_temperature_states", "events.sem_cryocycles"])
 
     def test_pgtap_tem(self):
         """ pgTAP tests for TEM. """

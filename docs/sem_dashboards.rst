@@ -25,11 +25,15 @@ logs most parameters only when they change, so the values are the last known one
   systems) and the cryo stage (Aquilos)
 - PFIB/LMIS source: operational lifetime of the source in hours and its last replacement
 - Ready states: timeline of acquiring, ready, cryo cycle, not ready, off and no data periods. Acquiring means e-beam
-  or ion beam unblanked or FLM running. Ready means server on, chamber pumped, FEG operate, FIB source on and, on
-  autoloader systems, column cryo or room
+  or ion beam unblanked or FLM running. Ready means server on, chamber pumped, FEG operate, FIB source on (plasma
+  On; Ga Idle, Acquiring, Maintain or Heating on request) and, on autoloader systems, column cryo or room. Cryo
+  cycle means a column cryo cycle, warm-up or cool-down (autoloader systems) or a cryo stage warm-up or cool-down
+  (Aquilos)
 - Uptime: ready time (including acquiring and cryo cycles) as % of the time with data, one gauge per instrument,
   and a pie chart per instrument with the time in each state
-- Downtime: the not ready periods of at least 5 min with the states that failed
+- Downtime: the not ready periods of at least 30 s with the states that failed. Ignored: all states for 5 min after
+  a server start, the FIB for 5 min after a plasma gas change, the chamber for 2 min after a Quickloader transfer
+  and short chamber Busy, Unknown or Pumping (under 3 min) after a chamber mode switch (Hivac, Lovac, sputtering)
 
 .. image:: /_static/sem/dash-overview.png
 
@@ -39,7 +43,8 @@ Productivity
 This view shows per-instrument counters and time series:
 
 - Beam time: pie chart of the ion beam, electron beam and iFLM time, the rest of the time range is not acquiring
-- Specimen throughput (Arctis only): autogrid and cassette loads per day, average and total per instrument
+- Specimen throughput: autogrid and cassette loads per day, average and total per instrument (Arctis), and
+  Quickloader loads per day (Aquilos, approximate: detected from the Quickloader pressure)
 
 .. image:: /_static/sem/dash-prod.png
 
@@ -48,13 +53,18 @@ Service info
 
 Table of all instruments: name, serial number, model, product family, server IP and Data Services version
 
-Fleet consumables: one row per instrument with the latest PFIB source age, Ga LMIS operating time and valve open time
+Overview: one row per instrument with the latest PFIB source age, Ga LMIS operating time and valve open time
 of each GIS, in hours, and the BDA apertures: green without and yellow with a beam current degraded by 20 % or more
 (as in the Apertures dashboard). N/A: the instrument has no such counter or no beam current data
 
-Total loads: the latest lifetime cartridge and cassette load counters (autoloader systems)
+Total loads: the latest lifetime cartridge and cassette load counters (autoloader systems) and the Quickloader loads
+detected since the start of the data (approximate)
 
-.. image:: /_static/tem/dash-service.png
+Source changes: FIB and FEG source replacements with the age of the replaced source and, for a Ga LMIS, its heatings
+
+Aperture strip changes: aperture strip replacements with the erosion time of the most used aperture
+
+.. image:: /_static/sem/dash-service.png
 
 System
 ^^^^^^
@@ -100,8 +110,8 @@ Arctis only. Pressure, axes movements, temperatures, and LN levels are continuou
 
 .. image:: /_static/sem/dash-al.png
 
-Column
-``````
+Chamber
+```````
 
 This view displays:
 
@@ -115,7 +125,8 @@ This view displays:
 For Aquilos systems, we track extra parameters:
 
 - Quickloader pressure
-- stage and shield temperatures
+- stage and shield temperatures, average stage warm-up (-170 to 0 °C) and cool-down (+15 to -180 °C) time of the
+  last 10
 - chamber modes
 - holder types
 
@@ -163,9 +174,12 @@ Source
 
 Various parameters for the electron and ion gun are being monitored:
 
-- Electron gun: FEG operate time, states and emission current, IGP1 and IGP2 pressures and spikes
-- Ion gun: IGP3 and IGP4 pressures and spikes, source operational lifetime and last replacement, LMIS heat cycles
-  and emission current
+- Electron gun: FEG operate time, states and emission current (hourly average while OPERATE), IGP1 and IGP2
+  pressures (while the E-column is pumped) and spikes
+- Ion gun: IGP3 and IGP4 pressures (while the I-column and its differential pumping chamber are pumped) and
+  spikes, source operational lifetime and last replacement, LMIS heat cycles, emission current (hourly average
+  while Maintain), suppressor voltage per heating with its trend, and the ion column stability: loss of emission
+  events of the current LMIS between 50 h and 300 h of operating time (more than 5 means unstable)
 - PFIB: gas usage, ignition count, ignition ratio of the last week and jacket water flow
 
 .. image:: /_static/sem/dash-source.png

@@ -25,7 +25,6 @@
 # **************************************************************************
 
 import os
-import sys
 import gzip
 from datetime import datetime, timezone
 import json
@@ -33,7 +32,7 @@ import xml.etree.ElementTree as ET  # https://github.com/lxml/lxml/blob/master/d
 from collections.abc import Iterable
 from io import BufferedIOBase
 
-from em_health.db_manager import DatabaseManager
+from em_health.db.manager import DatabaseManager
 from em_health.utils.tools import logger
 
 
@@ -96,7 +95,7 @@ class ImportXML:
         """ Parse enumerations from XML. """
         get_instrument = True
         for _event, elem in self.context:
-            if self.__match(elem, "Enumerations"):
+            if self._match(elem, "Enumerations"):
                 for enum_elem in elem.findall('ns:Enumeration', namespaces=NS):
                     enum_name = enum_elem.get("Name")
                     if get_instrument:
@@ -117,7 +116,7 @@ class ImportXML:
         logger.debug("Parsed enumerations:", extra={"prefix": self.instrument_name})
         logger.debug(json.dumps(self.enum_values, sort_keys=True, indent=2))
 
-    def __store_param(self,
+    def _store_param(self,
                       param,
                       subsystem_name: str,
                       component_name: str):
@@ -141,7 +140,7 @@ class ImportXML:
     def parse_parameters(self) -> None:
         """ Parse parameters from XML. """
         for _event, elem in self.context:
-            if self.__match(elem, "Instruments"):
+            if self._match(elem, "Instruments"):
 
                 for instrument in elem.findall('ns:Instrument', namespaces=NS):
                     for subsystem in instrument.findall('ns:Component', namespaces=NS):
@@ -152,10 +151,10 @@ class ImportXML:
                             for component in components:
                                 component_name = component.get("Name", None)
                                 for param in component.findall('ns:Parameter', namespaces=NS):
-                                    self.__store_param(param, subsystem_name, component_name)
+                                    self._store_param(param, subsystem_name, component_name)
                         else: # no second level component
                             for param in subsystem.findall('ns:Parameter', namespaces=NS):
-                                self.__store_param(param, "---", component_name=subsystem_name)
+                                self._store_param(param, "---", component_name=subsystem_name)
 
                     break  # only a single instrument is supported
 
@@ -175,12 +174,12 @@ class ImportXML:
         :return an Iterator of tuples
         """
         for _event, elem in self.context:
-            if self.__match(elem, "Values"):
+            if self._match(elem, "Values"):
                 start, end = elem.get("Start"), elem.get("End")
                 logger.info("Parsed values from %s to %s", start, end,
                             extra={"prefix": self.instrument_name})
 
-            elif self.__match(elem, "ValueData"):
+            elif self._match(elem, "ValueData"):
                 param_id = int(elem.get("ParameterID"))
                 param_dict = params_dict.get(param_id)
                 if param_dict is None:
@@ -194,10 +193,10 @@ class ImportXML:
                 param_values_elem = elem.find('ns:ParameterValues', namespaces=NS)
                 if param_values_elem is not None:
                     for pval in param_values_elem.findall('ns:ParameterValue', namespaces=NS):
-                        timestamp = self.__parse_ts_to_utc(pval.get("Timestamp"))
+                        timestamp = self._parse_ts_to_utc(pval.get("Timestamp"))
                         value_elem = pval.find('ns:Value', namespaces=NS)
                         value_text_raw = value_elem.text
-                        value_num, value_text = self.__convert_value(param_id, value_text_raw, value_type)
+                        value_num, value_text = self._convert_value(param_id, value_text_raw, value_type)
                         if value_num is None and value_text is None:
                             continue  # failed to convert value
 
@@ -230,15 +229,14 @@ class ImportXML:
         if self.file:
             self.file.close()
             self.file = None
-            self.context = None
 
     @staticmethod
-    def __match(elem, name) -> bool:
+    def _match(elem, name) -> bool:
         """ Strip namespace and match XML tag. """
         return elem.tag.endswith(f"}}{name}")
 
     @staticmethod
-    def __parse_ts_to_utc(ts: str) -> datetime:
+    def _parse_ts_to_utc(ts: str) -> datetime:
         """ Parse timestamp string into UTC.
         :param ts: input timestamp string
         """
@@ -246,7 +244,7 @@ class ImportXML:
         dt = datetime.fromisoformat(ts)
         return dt.astimezone(timezone.utc)
 
-    def __convert_value(self,
+    def _convert_value(self,
                         param_id: int,
                         value: str | None,
                         value_type: str):
@@ -272,27 +270,22 @@ class ImportXML:
             return None, None
 
 
-def main(xml_fn, json_fn):
-    # Validate JSON file
+def import_file(xml_fn, json_fn):
+    """ Import one XML file. Raises on a bad settings or XML file (the watcher logs it and goes on). """
     if not (os.path.exists(json_fn) and json_fn.endswith(".json")):
-        logger.error("Settings file '%s' not found or is not a .json file.", json_fn)
-        sys.exit(1)
+        raise FileNotFoundError(f"Settings file '{json_fn}' not found or is not a .json file")
 
-    try:
-        with open(json_fn, encoding="utf-8") as f:
+    with open(json_fn, encoding="utf-8") as f:
+        try:
             json_info = json.load(f)
-            if not json_info:
-                logger.error("Settings file '%s' is empty or invalid.", json_fn)
-                sys.exit(1)
-            logger.debug("Loaded json_info: %s", json_info)
-    except json.JSONDecodeError as e:
-        logger.error("Failed to parse JSON file '%s': %s", json_fn, e)
-        sys.exit(1)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Failed to parse JSON file '{json_fn}': {e}") from None
+    if not json_info:
+        raise ValueError(f"Settings file '{json_fn}' is empty")
+    logger.debug("Loaded json_info: %s", json_info)
 
-    # Validate xml path
     if not os.path.exists(xml_fn):
-        logger.error("Input xml not found: %s", xml_fn)
-        sys.exit(1)
+        raise FileNotFoundError(f"Input xml not found: {xml_fn}")
 
     if xml_fn.endswith(".xml.gz") or xml_fn.endswith(".xml"):
         if xml_fn.endswith(".xml.gz"):
@@ -316,5 +309,4 @@ def main(xml_fn, json_fn):
                 if xmlparser.thresholds:
                     dbm.add_thresholds(instrument_id, xmlparser.thresholds)
     else:
-        logger.error("File %s has wrong format", xml_fn)
-        sys.exit(1)
+        raise ValueError(f"File {xml_fn} has wrong format: .xml or .xml.gz expected")

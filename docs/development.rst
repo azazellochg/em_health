@@ -6,13 +6,13 @@ The source code is available at https://github.com/azazellochg/em_health
 Changing Dashboards
 ^^^^^^^^^^^^^^^^^^^
 
-By default, the provisioned dashboards are read-only. If you set **EMHEALTH_DEBUG=true** in the `docker/.env`, you can modify and save changes via the Grafana UI.
-However, if you then update the provisioned dashboards (e.g. via `git pull`), the changes made via UI will be lost. See details
+By default, the provisioned dashboards are read-only. If you set **EMHEALTH_DEBUG=true** in `config.env`, you can modify and save changes via the Grafana UI.
+However, if you then update the provisioned dashboards (e.g. via `git pull` or a package upgrade), the changes made via UI will be lost. See details
 `here <https://grafana.com/docs/grafana/latest/administration/provisioning/#make-changes-to-a-provisioned-dashboard>`_. The workaround is the following:
 
 1. Make changes to a dashboard via Grafana UI.
 2. Save and export dashboard to JSON using `Export > Export as code`, DO NOT toggle `Share dashboard with another instance`.
-3. Overwrite existing dashboard file (they are in `docker/grafana/provisioning/dashboards/`) with the saved json file.
+3. Overwrite existing dashboard file (they are in `em_health/docker/grafana/provisioning/dashboards/` of a git clone) with the saved json file.
 
 Any file changes in the provisioning folder are immediately picked up by Grafana. There's no need to restart it.
 
@@ -69,7 +69,7 @@ For more examples refer to the command line `cheetsheet <https://gist.github.com
 Logs
 ^^^^
 
-All ``EMHealth`` application actions are saved into `emhealth.log`. PostgreSQL logs are in CSV format and can be accessed through:
+All ``EMHealth`` application actions are saved into `emhealth.log` in the configuration folder (`~/.config/emhealth`), rotated every week. PostgreSQL logs are in CSV format and can be accessed through:
 
 .. code-block::
 

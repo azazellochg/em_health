@@ -32,27 +32,38 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS events.epu_counters AS
     seg.session_id,
     seg.start_time,
     agg.total_image_counter::INT,
-    agg.skip_image_counter::INT
+    skip.skip_image_counter::INT
   FROM
     events.epu_sessions seg
     JOIN image_counter_param ic
       ON ic.instrument_id = seg.instrument_id
     JOIN skip_counter_param sc
       ON sc.instrument_id = seg.instrument_id
-    JOIN LATERAL ( SELECT
-                     MAX(CASE WHEN d.param_id = ic.image_counter_param_id THEN d.value_num END) -
-                     MIN(CASE WHEN d.param_id = ic.image_counter_param_id THEN d.value_num END) + 1 AS total_image_counter,
-                     COALESCE(MAX(CASE WHEN d.param_id = sc.skip_counter_param_id THEN d.value_num END),
-                              0) AS skip_image_counter
-                   FROM
-                     events.data d
-                   WHERE
-                     d.instrument_id = seg.instrument_id
-                     AND d.param_id IN (ic.image_counter_param_id, sc.skip_counter_param_id)
-                     AND d.time >= seg.start_time
-                     AND d.time < seg.end_time
-                     AND d.value_num <> 0 ) agg
-      ON TRUE
+    -- one LATERAL per counter: a constant param_id lets TimescaleDB skip compressed batches of other parameters
+    CROSS JOIN LATERAL (
+      SELECT
+        MAX(d.value_num) - MIN(d.value_num) + 1 AS total_image_counter
+      FROM
+        events.data d
+      WHERE
+        d.instrument_id = seg.instrument_id
+        AND d.param_id = ic.image_counter_param_id
+        AND d.time >= seg.start_time
+        AND d.time < seg.end_time
+        AND d.value_num <> 0
+    ) agg
+    CROSS JOIN LATERAL (
+      SELECT
+        COALESCE(MAX(d.value_num), 0) AS skip_image_counter
+      FROM
+        events.data d
+      WHERE
+        d.instrument_id = seg.instrument_id
+        AND d.param_id = sc.skip_counter_param_id
+        AND d.time >= seg.start_time
+        AND d.time < seg.end_time
+        AND d.value_num <> 0
+    ) skip
   WHERE
     agg.total_image_counter > 0
   ORDER BY

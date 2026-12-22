@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS events.instruments (
   instrument TEXT NOT NULL UNIQUE,
   model TEXT NOT NULL,
   name TEXT NOT NULL,
-  template TEXT NOT NULL,
   ds_version TEXT
 );
 
@@ -78,7 +77,7 @@ CREATE TABLE IF NOT EXISTS events.parameters (
   display_unit TEXT,
   storage_unit TEXT,
   value_type TEXT NOT NULL,
-  event_name TEXT NOT NULL,
+  event_name TEXT,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   CONSTRAINT parameters_instr_param_key UNIQUE (instrument_id, param_id),
   CONSTRAINT parameters_instr_config_fkey FOREIGN KEY (instrument_id, config_id)
@@ -111,7 +110,7 @@ CREATE TABLE IF NOT EXISTS events.parameters_history (
   display_unit TEXT,
   storage_unit TEXT,
   value_type TEXT NOT NULL,
-  event_name TEXT NOT NULL,
+  event_name TEXT,
   CONSTRAINT parameters_history_instr_param_time_key UNIQUE (instrument_id, param_id, inserted),
   CONSTRAINT parameters_history_instr_config_fkey FOREIGN KEY (instrument_id, config_id)
     REFERENCES events.configurations (instrument_id, id),

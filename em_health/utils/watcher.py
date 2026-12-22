@@ -29,12 +29,27 @@ import sys
 import signal
 import threading
 import argparse
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from watchdog.observers.polling import PollingObserver
-from watchdog.events import PatternMatchingEventHandler
+from watchdog.events import FileSystemEvent, PatternMatchingEventHandler
 
-from em_health.utils.import_xml import main as import_main
+from em_health.config import INSTRUMENTS_FILE
+from em_health.utils.import_xml import import_file
 from em_health.utils.tools import logger, setup_service_logging
+
+
+class XmlFileHandler(PatternMatchingEventHandler):
+    """Pass created or modified HM export files to a callback."""
+    def __init__(self, callback: Callable[[FileSystemEvent], None]):
+        super().__init__(patterns=["**/*_data.xml", "**/*_data.xml.gz"], ignore_directories=True)
+        self.callback = callback
+
+    def on_created(self, event: FileSystemEvent) -> None:
+        self.callback(event)
+
+    def on_modified(self, event: FileSystemEvent) -> None:
+        self.callback(event)
 
 
 class FileWatcher:
@@ -55,7 +70,7 @@ class FileWatcher:
         """
         self.path = path
         self.json_fn = json_fn
-        # An explicit -t wins over WATCH_INTERVAL (the systemd unit loads docker/.env)
+        # An explicit -t wins over WATCH_INTERVAL (the systemd unit loads config.env)
         self.interval = interval if interval is not None else int(os.getenv("WATCH_INTERVAL", "300"))
         if self.interval <= 0:
             raise ValueError(f"Polling interval must be positive, got {self.interval}")
@@ -71,12 +86,7 @@ class FileWatcher:
 
     def start(self):
         """Run the observer until shutdown is requested or it fails."""
-        event_handler = PatternMatchingEventHandler(
-            patterns=["**/*_data.xml", "**/*_data.xml.gz"],
-            ignore_directories=True
-        )
-        event_handler.on_created = self.on_file_detected
-        event_handler.on_modified = self.on_file_detected
+        event_handler = XmlFileHandler(self.on_file_detected)
         observer_started = False
 
         try:
@@ -118,12 +128,12 @@ class FileWatcher:
         logger.info("Shutdown requested")
         self.stop_event.set()
 
-    def on_file_detected(self, event):
+    def on_file_detected(self, event: FileSystemEvent) -> None:
         """Schedule a stability check for a newly detected or updated file."""
         if self.stop_event.is_set():
             return
 
-        filepath = os.path.abspath(event.src_path)
+        filepath = os.path.abspath(os.fsdecode(event.src_path))
 
         with self.lock:
             if self.stop_event.is_set() or filepath in self.in_progress:
@@ -197,7 +207,7 @@ class FileWatcher:
     def process_file(self, filepath: str):
         """Import a stable XML file."""
         try:
-            import_main(filepath, self.json_fn)
+            import_file(filepath, self.json_fn)
         except Exception:
             logger.exception("Error importing %s", filepath)
         finally:
@@ -217,12 +227,6 @@ def main():
         help="Target directory with XML data files",
     )
     parser.add_argument(
-        "-s",
-        dest="settings",
-        required=True,
-        help="Path to instruments.json with metadata",
-    )
-    parser.add_argument(
         "-t",
         dest="interval",
         type=int,
@@ -233,7 +237,7 @@ def main():
     args = parser.parse_args()
 
     input_path = os.path.abspath(args.input)
-    json_fn = os.path.abspath(args.settings)
+    json_fn = str(INSTRUMENTS_FILE)
 
     if not os.path.isdir(input_path):
         logger.error("Invalid directory: %s", input_path)

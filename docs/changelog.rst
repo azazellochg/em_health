@@ -1,242 +1,214 @@
 Changelog
 =========
 
+Version 0.1a14
+^^^^^^^^^^^^^^
+
+**Installation**
+
+* EMHealth can be installed with ``pip install em_health``, a git clone is only needed for development
+* settings are in ``~/.config/emhealth`` (or **EMHEALTH_CONFIG**): ``config.env`` (was ``docker/.env``), ``instruments.json`` and ``emhealth.log`` (rotated weekly). The ``-s`` option is removed
+* new commands: ``emhealth init`` (creates the settings with random passwords), ``emhealth compose`` (runs compose for the containers), ``emhealth passwd`` (replaces the generate-keys.sh and update-passwd.sh scripts)
+* Grafana reverse proxy settings moved from compose.yaml to ``config.env``
+* the database schema version is checked on every connection, also by the services. ``emhealth update`` restarts the services
+* ``em_health/instruments.json`` is renamed to ``instruments_example.json``. To upgrade a git clone: ``git pull``, ``emhealth init`` (copies ``docker/.env`` and the example ``instruments.json``), ``emhealth update``, then run ``create-watcher`` and ``dev create-service`` again and restart the services
+* Python 3.10 is no longer supported (end of life)
+* ``emhealth db prune`` asks for confirmation, like ``erase``
+
+**Infrastructure**
+
+* migration 016: import accepts parameters without an EventName; the instrument ``template`` column is dropped (dashboards tell instruments apart by their parameters, instruments.json no longer needs ``template``)
+* TimescaleDB telemetry is off (it always failed: no CA certificates in the image). Job runs are logged in timescaledb_information.job_history
+* hourly pressure caggs recompute the last 3 days, so late imports are included
+* ready states refresh their inputs first, every 30 min: running sessions, acquisitions and cryo cycles no longer show as not ready for up to 12 h
+* ten mviews refresh faster (up to 13x), same results
+
+**TEM views**
+
+* tem_ready_states: not ready rules per state
+* tomo_counters: tilt series counted per target instead of per stage position
+* tem/sem_fleet_signals: 0 K temperatures at server start are no longer a warning
+
+**SEM views**
+
+* sem_ready_states: not ready rules per state, new sem_acquiring_periods mview
+* sem_fleet_signals: MultiChem GIS ports
+* fibsem_source_replacements: LMIS heatings per replacement
+* new sem_quickloader_loads mview (Aquilos, approximate)
+* daily and monthly pressure caggs dropped (TEM and SEM), panels use the hourly ones
+
+**Dashboards**
+
+* pressure panels show medians and skip hours with abnormal vacuum or source state
+* TEM: Source Flash counters for cold FEGs only; Detectors Projection vacuum and sensor temperature only while All Vacuum, the gauge picked from the instrument parameters
+* SEM Source: emission currents in the operating state only, new LMIS suppressor voltage, ion column stability and plasma gas usage panels, LMIS heating annotation
+* SEM Service info: source changes, aperture strip changes and Quickloader loads tables; SEM Productivity: Quickloader loads per day
+* SEM Chamber (was Column): average cryo stage warm-up and cool-down times (Aquilos)
+* SEM Autoloader, SEM FLM and TEM SemiAutoloader list only instruments with these modules
+
 Version 0.1a13
 ^^^^^^^^^^^^^^
 
 **Infrastructure**
 
-* psycopg transactions refactored: autocommit on, multi-step tasks run in one transaction, ``__exit__`` no longer hides the original exception
-* toolkit_experimental functions replaced, so updating the toolkit extension no longer drops the views that use them
-* Docker image 835 -> 527 MB, extensions built in parallel stages
-* new ``emhealth stats`` command replaces ``db create-stats``: views are registered with their dependencies, and list, create (missing only, ``-f`` to recreate with the views reading from them), drop and refresh take view names or ``all``. Cagg refresh policies and mview refresh intervals (default 12 h) are set per view
-* ``stats create`` recreates views whose SQL file changed (md5 stored as the view comment), with the views that read from them. ``emhealth update`` runs ``stats create all`` for tem and sem
-* one SQL file per cagg, mview or view, the ``*_counters_daily`` views moved to ``sql/events/views/``
+* new ``emhealth stats`` command replaces ``db create-stats``. ``emhealth update`` recreates the views whose SQL changed
+* toolkit extension updates no longer drop views
+* Docker image 835 -> 527 MB
 
 **Shared and TEM views**
 
-* em_off is built from the raw server heartbeat, with states off (controlled shutdown) and down (heartbeat lost: crash, power cut or missing data). Down periods counted as server up before. em_off_daily is dropped
-* vacuum_state_daily: server off/down periods are cut out of the vacuum periods instead of dropping the whole overlapping period
-* image, data and load counter caggs skip zero values. tem_pressure_hourly skips pressures <= 0 (a gauge that is off logs -1 or 0)
-* EPU/Tomo sessions end at their last activity instead of at the next session ID (often hours or days later). epu_runs/tomo_runs clip the state periods to the session (about half of the running time was missing on some instruments). The last Terminated state is no longer lost
-* epu_counters and tomo_counters: images, tilt series and search maps are summed from counter increments, zeros skipped, the first image counted
-* epu_running_daily and tomo_running_daily split the session running periods by day: whole days in Running were missing. epud_runs and the EPU-D counters panel are dropped (EPU-D has no runs)
-* new tem_cryocycles mview (one row per cycle, from the raw duration counters) replaces tem_cryocycle_daily. A column cycle ends when the vacuum leaves conditioning (often 4 h or 12 h), not after the ~2 h warm-up. SemiAutomatedLoader counters are in minutes. Cycles under 1 h are ignored
-* new tem_fleet_signals view: the latest value, severity and problem of each fleet health signal per instrument and module, unknown when the heartbeat is 2 h or older
-* new tem_ready_states mview: acquiring, ready, cryo cycle, not ready (with the failing states), off and no data periods. Failures shorter than 3 min are ignored, a cold FEG in IGPf on counts as ready
-* new tem_ppal_base_daily mview: daily median of the autoloader base pressure (PPal every 10 min while the TMPal pump runs at >= 85 % and the dewar is at <= 85 K, outside server off periods)
+* em_off tells controlled shutdowns from lost heartbeats
+* EPU/Tomo sessions, runs and counters fixed: sessions end at their last activity, running time is no longer missing
+* new tem_cryocycles mview replaces tem_cryocycle_daily
+* new tem_fleet_signals, tem_ready_states and tem_ppal_base_daily
 
 **SEM views**
 
-* sem_beamtime_daily lists only the beam time per day (ion beam, electron beam, iFLM): server off/down periods are cut out.
-* new mviews aperture_strip_replacements (with the erosion time before each replacement), fibsem_source_replacements (FIB and FEG source replacements with the age of the replaced source) and sem_temperature_states (cryo / room / transition periods)
-* sem_cryocycles also lists warm-ups and cool-downs, new cycle_type column. Warm-up: Heating followed by Room on the Arctis (often run instead of a cryo cycle), the cryo stage warming up to room temperature on the Aquilos (from sem_temperature_states). Cool-down: Cooling after a cryo cycle or warm-up (not a re-cool of a cold module), the cryo stage cooling down on the Aquilos. Cryo cycles and warm-ups shorter than 30 min (was 1 h) and cool-downs shorter than 5 min are left out. Cryo cycle durations use cryo cycles only. The Fleet overview shows the days cold (since the end of the last cool-down), the Autoloader cassette loads count from the end of the last cool-down
-* new sem_fleet_signals view, like tem_fleet_signals: chamber vacuum, FEG and FIB source states, stage and aperture errors of the last 24 h, IGP pressures, column and autoloader dewars, SystemStatus of the optics, cooling water, compressed air, GIS, sputter coater and detectors
-* new sem_ready_states view, like tem_ready_states: acquiring (e-beam, i-beam or FLM in use), cryo cycle (column cryo cycles, warm-ups and cool-downs, Aquilos cryo stage warm-ups and cool-downs), ready (chamber pumped, FEG operate, FIB source on, column Cryo or Room on autoloader systems, Undefined logged at xT start is skipped), not ready with the failing states, off and no data
-* new sem_ppal_base_daily mview, like tem_ppal_base_daily: daily median of the Arctis autoloader base pressure
-* new sem_chamber_base_daily mview: daily median of the chamber base pressure (HVG every 10 min while the chamber is pumped, outside server off periods)
+* new mviews for aperture strip and FIB/FEG source replacements, temperature states, autoloader and chamber base pressures
+* sem_cryocycles also lists warm-ups and cool-downs
+* new sem_fleet_signals and sem_ready_states, like the TEM ones
 
 **Dashboards**
 
-* new TEM and SEM Fleet overview: health matrix, ready states timeline, uptime and state charts, not ready periods.
-* TEM/SEM dashboards in Fleet, System and Modules subfolders with a dropdown menu per subfolder. The hidden sourceTEM variable is removed, queries use the default tem datasource
-* TEM Service info: latest FEG operate time, ion getter pump lifetimes, Falcon accumulated dose, total loads and sample transfers, PC disk power-on time
-* new TEM panels: PC Health Reallocated Sector Count, Detectors dark current, Autoloader axis errors (count and last errors), Autoloader PPal base pressure (from tem_ppal_base_daily)
-* SEM Service info: Fleet consumables table with the PFIB source age, the LMIS operating time, the GIS valve open time and the BDA apertures with a degraded beam current per instrument
-* SEM Autoloader like the TEM one: PPal base pressure (from sem_ppal_base_daily) instead of the raw PPal, axis errors (count and last errors), faster CRT and docker temperature recovery
-* SEM Column: chamber base pressure (daily median, from sem_chamber_base_daily) replaces the rolling HVG median
-* SEM: Fleet overview temperature state pie chart per instrument. Apertures BDA panel and Aperture strips table read the last replacement from the new mview (the table showed the last 0 of an unused aperture), the BDA panel is faster. GIS daily usage is averaged over all days of the time range
-
+* new TEM and SEM Fleet overview
+* dashboards in Fleet, System and Modules subfolders
+* TEM and SEM Service info: consumables and lifetime counters
+* new TEM panels: PC Health, Detectors dark current, Autoloader axis errors and base pressure
+* SEM Autoloader and Column panels like the TEM ones
 
 Version 0.1a12
 ^^^^^^^^^^^^^^
 
-* improve logging for systemd services: send msg to journal instead of emhealth.log
-* DB performance: index cache hit ratio per interval instead of since the stats reset, WAL size panel shows the pg_wal directory sizem, SEM copies of the per-database alerts, database picker on Health checks, SEM table list on Schema statistics, WAL rates averaged per bucket, STANDBY instead of REPLICA
-* postgres_fdw import (not used yet) fixed for the fdw schema: foreign tables fdw.pg_<id>_<table> with explicit columns instead of IMPORT FOREIGN SCHEMA, application_name is a server option, new events are filtered on the microscope instead of fetching the whole event_property table, and inactive parameters are imported too (their values are still in event_property). FDW code split into fdw_manager.py (base), fdw_mssql.py (UEC) and fdw_pg.py (HM events)
-* migration 014: UEC foreign tables of all instruments live in one fdw schema (fdw.ms_<id>_error_notifications etc.) instead of a schema per instrument, which emhealth had no privilege to create. Rerun 'emhealth dev -d tem import-uec' after migrating
-* fix import-uec FDW setup: row_estimate_method is a tds_fdw server option (user mappings only take username and password), and UEC error times are sent as UTC by SQL Server because FreeTDS drops the datetimeoffset offset (summer-time errors were 1 h late)
-* migration 013, fix UEC import: databases created before the uec column rename get the uec tables recreated with the new names (they were never filled), the first run for an instrument imported no errors (no previous error time to compare with), and error definition 0 was never imported
-* migration 012 for pganalyze schema changes: database_stats collects the next transaction ID and multixact ID; DB performance transaction ID panels use them instead of commits + rollbacks (read-only transactions use no transaction ID), and utilization covers all databases
-* TEM/SEM dashboards read events.data per parameter (using LATERAL instead of standard JOIN)
-* fix: time-series panels were grouped by raw time instead of the time bucket
-* cryocycle_daily cagg groups points by cycle (start time, end time, peak duration) instead of a daily state_agg
-* fix all counters_daily: first point of a day was not counted. All counter views treat only a drop below the first value of the day as a reset. Increments between days were lost
-* images/day and data/day now sum all counters of the instrument per day before averaging
-* fix beamtime, cryo cycles and server-off periods come that carry on over midnight
-* new pressure_monthly cagg (rollup of pressure_daily), hourly/daily/monthly pressure tiers are kept forever
-* enum members are identified by value (new PK), renamed members are updated on import instead of failing
-* warn when parameter storage/display units change on import
-* drop unused chunk skipping on events.data.param_id
-* remove "_new" suffix from events constraint and sequence names, name events.data constraints in base DDL
-* move dockerignore to the right place
-* fix pyproject classifiers and status
-* rename pg log file to keep only 1 week of logs
-* git clone depth 1
-* pg healthcheck via localhost not socket to make sure init-db has finished before e.g. restore
-* remove POSTGRES_HOST
-* load only required env vars to db container instead of the whole file
-* fix pattern matching for new watchdog 7.0+
-* fix CRLF for Windows task file
-* fix manifest file
-* static type checks with mypy and ruff
-* do not mount backups dir for grafana since we only need it for busybox container during restore
-* reduce max connections for roles to 50, limit to 20 per grafana datasource
-* refactor work_mem calculation and increase it for create-stats
-* track cagg refreshes in stat statements
-* increase shm_size for pg container
+**Infrastructure**
+
+* systemd services log to the journal
+* UEC error import fixed and moved to one fdw schema (migrations 013, 014). Rerun ``emhealth dev -d tem import-uec`` after migrating
+* pganalyze collects transaction IDs (migration 012)
+* enum members renamed on the microscope are updated on import, unit changes are logged as warnings
+* Docker and Postgres setup fixes: healthcheck, connection limits, work_mem, log rotation, shared memory
+
+**Views**
+
+* daily counters fixed: the first point of a day and increments between days were lost
+* images/day and data/day sum all counters of the instrument
+* beam time, cryo cycles and server-off periods that run over midnight fixed
+* hourly, daily and monthly pressure aggregates kept forever
+
+**Dashboards**
+
+* TEM and SEM panels faster, time series grouped by time bucket
+* DB performance dashboards: fixes and SEM support
 
 Version 0.1a11
 ^^^^^^^^^^^^^^
 
-* update podman images. PG 18.6
-* update pgbackrest config and setup
-* update uec schema column names
-* implement host metrics collector, update pganalyze schema/funcs
-* postgres connection limited to container host only
-* change shm size for containers
-* add infinity datasource and plugin for Grafana
-* connection limits for all PG roles
-* add pgtune.sh script instead of timescaledb-tune
-* create Systemd unit files for watchdog and host metrics collector
-* disconnect all roles during migration
-* remove unused project deps
-* new mviews in pganalyze schema
-* new dashboards for health checks, IO, host and WAL metrics
-* single source version for package, image, schemas
-* secure code from shell and sql injections
-* refactor to have one shared public.refresh_mview proc
-* escape special chars in data.value_text
-* add CLAUDE.md
-* do not use shell=True in subprocess
-* stricter backup filename matching
+**Infrastructure**
+
+* Postgres 18.6, updated podman images, pgBackRest config and setup
+* host metrics collector and watchdog as systemd services
+* pgtune.sh replaces timescaledb-tune; container shared memory changed
+* Postgres accepts connections from the container host only, with connection limits for all roles; all roles are disconnected during migration
+* one version source for package, image and schema
+* protection against shell and SQL injection; special characters in data.value_text escaped
+* one shared public.refresh_mview procedure
+* UEC schema column names updated
+
+**Dashboards**
+
+* new health checks, IO, host and WAL metrics dashboards, with new pganalyze mviews
+* Infinity datasource plugin for Grafana
 
 Version 0.1a10
 ^^^^^^^^^^^^^^
 
-* remove import skip-duplicates arg, we always use COPY and ignore duplicates from data_staging table
-* remove enum_values_history and related triggers
-* refactor events schema to:
+**Infrastructure**
 
-   - get better column padding alignment
-   - store params and enums as a dict in events.configurations
-   - move from INT to BIGINT for PKs
-   - add is_active column to parameters and enums
-   - param limits replaced with numrange columns
-   - verify parameter value_type
-
-* refactor import XML to reduce unnecessary row updates
-* parse and import thresholds
-* new pgTAP tests to verify import after TEM server updates
-* verify current DB schema before running import and other cmds
-* move migrate cmd from dev to db commands group
-* remove performance test scripts
-* pass RAISE output from PG to the logger
-* remove pgstattuple extension, add amcheck for future use
-* parse XML parameters that have no subsystem category
-* add pgtune.sh script for future use
+* events schema reworked: BIGINT keys, is_active on parameters and enums, parameter limits as numrange, params and enums stored in events.configurations, value types checked. enum_values_history dropped
+* import: duplicates always skipped (``--skip-duplicates`` removed), fewer row updates, thresholds imported, parameters without a subsystem accepted
+* commands check the DB schema version first; ``migrate`` moved to the ``db`` group
+* Postgres RAISE output goes to the log
+* amcheck replaces pgstattuple
+* new pgTAP tests for import after TEM server updates
 
 Version 0.1a8
 ^^^^^^^^^^^^^
 
-* move schema version from .env
-* fix image link in README
-* change segmentby and orderby for events.data to improve compression
-* fix update-passwd cmd for podman-compose
-* split query identifier string properly
-* make staging table unlogged
-* fix constraints and remove some unnecessary indexes
-* fix pganalyze index and tabl stats collection for hypertable chunks
-* remove pganalyze.stat_snapshots
-* follow mozilla sql style guide
-* update all DB performance dashboards
-* new alerts for DB performance
+**Infrastructure**
+
+* events.data compression: new segmentby and orderby
+* schema version moved out of .env
+* staging table unlogged, constraints fixed, unneeded indexes dropped
+* ``update-passwd`` fixed for podman-compose
+* pganalyze: chunk index and table stats fixed, stat_snapshots dropped
+
+**Dashboards**
+
+* DB performance dashboards updated, new DB performance alerts
 
 Version 0.1a7
 ^^^^^^^^^^^^^
 
-* set debug=false by default
-* big docs update
-* increase grafana security
-* update all dashboards to V2
-* set explicit read permissions for GH action
-* debug=false
-* refactor ownership and privileges of tables and schemas
-* move public tables to events schema
-* set pganalyze funcs to security invoker
-* remove run query, test-query cmd
-* dbmanager default user is emhealth
-* fix default chunk size in the .env_example
-* fix passwd for perf tests
+**Infrastructure**
+
+* tables moved from public to the events schema, ownership and privileges reworked
+* pganalyze functions are security invoker
+* debug is off by default; DatabaseManager connects as emhealth
+* ``run-query`` and ``test-query`` commands removed
+* Grafana security tightened
+* docs updated
+
+**Dashboards**
+
+* all dashboards moved to the v2 format
 
 Version 0.1a6
 ^^^^^^^^^^^^^
 
-* pg 18 support
-* columnstore policy is now automatically set by tsdb
-* index stats simplified
-* fix vacuum stats parsing from logs
-* bump schema
-* add hierarchical caggs, remove cagg vars
-* sql files reorganized
-* stats retention set to 3 months
-* set chunk size for data to 7 days, to be further increased
-* fix column types for several caggs
-* refactor multiple LAG-based queries
-* add is_active column to instruments table
-* refactor CLI
-* add dockerignore
-* track WAL usage properly
-* fixes to pganalyze tables
-* clean-inst to be replaced by is_active boolean, refactor command to prune old data
-* increase containers security
-* delete grafana_client
-* add annotations for GHCR
-* improve action security
-* separate sql to reset db
-* set clear network and container names
-* remove unused GRAFANA_API_TOKEN
-* backup dbs separately
+**Infrastructure**
+
+* Postgres 18; columnstore policy set by TimescaleDB
+* events.data chunks of 7 days
+* CLI reworked; ``clean-inst`` replaced by instruments.is_active and a command to prune old data
+* databases backed up separately
+* pganalyze: simpler index stats, WAL usage tracked, vacuum log parsing fixed, stats kept 3 months
+* container and GitHub Action security tightened, fixed network and container names
+
+**Views**
+
+* hierarchical caggs, cagg column types fixed, LAG queries reworked
 
 Version 0.1a4
 ^^^^^^^^^^^^^
 
-* rename tem_off to em_off view, add em_off_daily cagg and cagg for TEM cryo cycle periods
-* new set of dashboards, views and caggs for SEM
-* new SAL dashboard for Tundra
-* new Vacuum & Temperature overview dashboard for TEM
-* add Podman support, as an option instead of Docker
-* db performance: track only top-level statements, run get_statements before everything else to populate queries table
-* update tsdb extension and toolkit in the docker image
-* fix datasources yaml for new grafana
-* fix pgtap tests, scope all queries to the test instrument
-* fix PG log rotation config var
+**Infrastructure**
+
+* Podman supported as an alternative to Docker
+* TimescaleDB and toolkit updated in the image
+* DB performance tracks top-level statements only
+
+**Views**
+
+* tem_off renamed to em_off; new em_off_daily and TEM cryo cycle caggs
+* views and caggs for SEM
+
+**Dashboards**
+
+* new SEM dashboards, SAL dashboard for Tundra, TEM Vacuum & Temperature overview
 
 Version 0.1a3
 ^^^^^^^^^^^^^
 
-* new dashboard for acquisition software
-* add BACKUP_DIR variable
-* backup and restore tested. Update untested yet
+* new acquisition software dashboard
+* BACKUP_DIR variable; backup and restore tested
 
 Version 0.1a2
 ^^^^^^^^^^^^^
 
-* add emhealth r/w user for importing data
-* split init-db sql into separate files, bind mount the whole sql dir
-* pass all vars from .env to timescale container
-* add userid to pganalyze statements table
-* update tds_fdw version
-* fix GHA cache
-* update screenshots
-* update schema version and add the first migration
-* add missing db migrate command
-* pgTAP tests passing
-* drop unused indexes and update some PKs
-* fix epu/tomo sessions calculation and associated counters
-* create separate image renderer service since the plugin is deprecated
-* fix docker image labels
-* add aceiot-svg-panel plugin for future use
+* emhealth read/write role for imports
+* first migration and the ``db migrate`` command
+* EPU/Tomo sessions and counters fixed
+* separate image renderer service (the Grafana plugin is deprecated)
+* pgTAP tests pass
 
 Version 0.1a1
 ^^^^^^^^^^^^^
