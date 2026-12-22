@@ -314,7 +314,12 @@ def erase(dbname: str) -> None:
 
 
 def prune(dbname: str, days: int) -> None:
-    """ Delete data older than the given number of days. """
+    """ Delete data older than the given number of days (asks for confirmation). """
+    print(f"!!! WARNING: You are about to DELETE data older than {days} days from database {dbname} !!!")
+    confirm = input("Type YES to continue: ")
+    if confirm != "YES":
+        print("Aborted.")
+        return
     with DatabaseManager(dbname) as db:
         logger.info("Deleting data older than %d days from database %s", days, dbname)
         db.prune_data(days)

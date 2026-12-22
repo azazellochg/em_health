@@ -13,6 +13,7 @@ Version 0.1a14
 * the database schema version is checked on every connection, also by the services. ``emhealth update`` restarts the services
 * ``em_health/instruments.json`` is renamed to ``instruments_example.json``. To upgrade a git clone: ``git pull``, ``emhealth init`` (copies ``docker/.env`` and the example ``instruments.json``), ``emhealth update``, then run ``create-watcher`` and ``dev create-service`` again and restart the services
 * Python 3.10 is no longer supported (end of life)
+* ``emhealth db prune`` asks for confirmation, like ``erase``
 
 **Infrastructure**
 

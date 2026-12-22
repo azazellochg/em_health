@@ -266,7 +266,7 @@ Remove Old Data
 Description
 ^^^^^^^^^^^
 
-Data older than X days will be removed from a database.
+Data older than X days will be removed from a database (asks for confirmation).
 Due to the database `design <https://docs2.tigerdata.com/docs/reference/timescaledb/hypertables/drop_chunks>`_, only the data
 chunks that are fully within the specified time range will be removed. For the UEC codes, prune will delete individual rows by exact time.
 
