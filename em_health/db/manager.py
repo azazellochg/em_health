@@ -92,7 +92,6 @@ class DatabaseManager(PgClient):
             logger.info("Updated parameter thresholds (%d rows)", rows,
                         extra={"prefix": self.instrument_name})
 
-    #@profile
     def write_data(self,
                    rows: Iterable[tuple],
                    chunk_size: int = 8*1024*1024) -> None:

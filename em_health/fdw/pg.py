@@ -41,7 +41,7 @@ class PgFdw(ForeignServer):
 
     def setup_server(self):
         """ Create a foreign data wrapper for a Postgres database. """
-        user = os.getenv("MSSQL_USER").lower()
+        user = os.environ["MSSQL_USER"].lower()
 
         self.dbm.run_query("""
             CREATE SERVER IF NOT EXISTS {name}

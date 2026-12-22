@@ -26,20 +26,12 @@
 
 import logging
 import logging.handlers
-import time
-from functools import wraps
 import shlex
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
 from em_health.config import DEBUG
-
-try:
-    from memory_profiler import memory_usage  # type: ignore[import-untyped]
-    HAS_MEMORY_PROFILER = True
-except ImportError:
-    HAS_MEMORY_PROFILER = False
 
 PG_LOG_LEVELS = {
     "DEBUG": logging.DEBUG,
@@ -95,37 +87,6 @@ def setup_service_logging():
     handler = logging.StreamHandler()
     handler.setFormatter(PrefixFormatter(fmt="[%(levelname)s] %(message)s"))
     logger.handlers = [handler]
-
-
-def profile(fn):
-    """ Decorator for profiling functions.
-    See https://hakibenita.com/fast-load-data-python-postgresql
-    """
-    @wraps(fn)
-    def inner(*args, **kwargs):
-        fn_kwargs_str = ', '.join(f'{k}={v}' for k, v in kwargs.items())
-        print(f'\n{fn.__name__}({fn_kwargs_str})')
-
-        # Measure time and memory together, only once
-        t0 = time.perf_counter()
-
-        def _target():
-            retval[0] = fn(*args, **kwargs)
-
-        from threading import Thread
-        retval = [None]
-        thread = Thread(target=_target)
-        thread.start()
-        if HAS_MEMORY_PROFILER:
-            mem_usage = memory_usage(thread.join, interval=0.1, timeout=None)
-        elapsed = time.perf_counter() - t0
-
-        print(f'Time   {elapsed:.4f} s')
-        if HAS_MEMORY_PROFILER:
-            print(f'Memory {max(mem_usage) - min(mem_usage):.2f} MB')
-        return retval[0]
-
-    return inner
 
 
 def run_command(command: Sequence[str],

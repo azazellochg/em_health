@@ -32,6 +32,7 @@ import time
 import argparse
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from psycopg.types.json import Jsonb
 
 from em_health.config import MANAGER, PG_CONTAINER, GRAFANA_CONTAINER, RENDERER_CONTAINER
@@ -55,9 +56,12 @@ ALLOWED_FSTYPES = [
 ]
 CONTAINERS = [PG_CONTAINER, GRAFANA_CONTAINER, RENDERER_CONTAINER]
 
+# One sample: {"metric": name, "value": number} plus optional labels (mode, device, container, ...)
+Metric = dict[str, Any]
+
 
 # ------ Metrics funcs ----------------------------------------------------------------------------
-def read_loadavg(metrics):
+def read_loadavg(metrics: list[Metric]) -> None:
     """ Read current CPU load avg. """
     with open("/proc/loadavg", "r") as f:
         parts = f.read().split()
@@ -82,7 +86,7 @@ def read_loadavg(metrics):
     ])
 
 
-def read_cpu_seconds(metrics):
+def read_cpu_seconds(metrics: list[Metric]) -> None:
     """ Read CPU time counters from /proc/stat.
     Values are cumulative CPU seconds.
     """
@@ -116,7 +120,7 @@ def read_cpu_seconds(metrics):
                 })
 
 
-def read_memory(metrics):
+def read_memory(metrics: list[Metric]) -> None:
     """ Read current counters from /proc/meminfo. """
     with open("/proc/meminfo", "r") as f:
         for line in f:
@@ -139,7 +143,7 @@ def read_memory(metrics):
             })
 
 
-def read_filesystem_usage(metrics):
+def read_filesystem_usage(metrics: list[Metric]) -> None:
     """ Get FS usage from /proc/mounts. """
     with open("/proc/mounts", "r") as f:
         for line in f:
@@ -180,7 +184,7 @@ def read_filesystem_usage(metrics):
             ])
 
 
-def read_disk_io(metrics):
+def read_disk_io(metrics: list[Metric]) -> None:
     """ Get disk cumulative IO metrics. """
     with open("/proc/diskstats", "r") as f:
         for line in f:
@@ -238,7 +242,7 @@ def read_disk_io(metrics):
             ])
 
 
-def read_container_cpu_usage(cgroup_paths, metrics):
+def read_container_cpu_usage(cgroup_paths: dict[str, Path], metrics: list[Metric]) -> None:
     """ Cumulative counter for container CPU usage. """
     for container, cgroup_path in cgroup_paths.items():
         try:
@@ -261,7 +265,7 @@ def read_container_cpu_usage(cgroup_paths, metrics):
             continue
 
 
-def read_container_memory_usage(cgroup_paths, metrics):
+def read_container_memory_usage(cgroup_paths: dict[str, Path], metrics: list[Metric]) -> None:
     """ Returns non-cumulative counter for container memory usage. """
     for container, cgroup_path in cgroup_paths.items():
         try:
@@ -276,7 +280,7 @@ def read_container_memory_usage(cgroup_paths, metrics):
         })
 
 
-def read_container_fs_io(cgroup_paths, metrics):
+def read_container_fs_io(cgroup_paths: dict[str, Path], metrics: list[Metric]) -> None:
     """ Returns cumulative metrics for container FS usage. """
     for container, cgroup_path in cgroup_paths.items():
         read_bytes = 0
@@ -311,7 +315,7 @@ def read_container_fs_io(cgroup_paths, metrics):
         ])
 
 
-def read_pgdata_usage(metrics):
+def read_pgdata_usage(metrics: list[Metric]) -> None:
     """ Compute size for PGDATA subfolders. """
     sizes = get_pgdata_bytes()
 
@@ -434,8 +438,8 @@ class SystemCollector:
     def __init__(self):
         self.cgroup_paths: dict[str, Path] = {}
 
-    def collect_fast(self):
-        metrics = []
+    def collect_fast(self) -> list[Metric]:
+        metrics: list[Metric] = []
 
         readers = (
             read_loadavg,
@@ -464,17 +468,17 @@ class SystemCollector:
             read_container_fs_io,
         )
 
-        for reader in cgroup_readers:
+        for cgroup_reader in cgroup_readers:
             try:
-                reader(self.cgroup_paths, metrics)
+                cgroup_reader(self.cgroup_paths, metrics)
             except Exception:
-                logger.exception("Container metric collection failed: %s", reader.__name__)
+                logger.exception("Container metric collection failed: %s", cgroup_reader.__name__)
 
         return metrics
 
     @staticmethod
-    def collect_slow():
-        metrics = []
+    def collect_slow() -> list[Metric]:
+        metrics: list[Metric] = []
 
         readers = (
             read_pgdata_usage,

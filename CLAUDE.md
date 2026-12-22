@@ -176,9 +176,11 @@ ruff check && mypy                                       # lint and type check (
 - `emhealth test` runs unittest plus pgTAP (`pg_prove`) inside the **running `emhealth-db` container
   against the live `tem`/`sem` databases**. `test_client` creates and deletes instrument serial
   `TEST_SERIAL` (9999). No test database is involved.
-- pgTAP tests are in `em_health/sql/tests/pgtap/`. CI runs no tests.
+- pgTAP tests are in `em_health/sql/tests/pgtap/`. CI runs no tests, only lint.
 
 ## CI
+- `lint.yml`: every push to `devel` runs `ruff check` and `mypy` (Python 3.11, `.[dev]` installed). mypy has
+  `check_untyped_defs`: fix errors with annotations, not `# type: ignore` or ignore_missing_imports.
 - `publish_and_tag.yml`: every push to `master` builds the sdist and the wheel, publishes them to PyPI and tags `v<version>`.
   Bump `__version__` before merging to master.
 - `docker-publish.yml` (run manually) builds the image and pushes it to GHCR under the `compose.yaml` tag and `latest`.

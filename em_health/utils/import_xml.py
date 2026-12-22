@@ -229,7 +229,6 @@ class ImportXML:
         if self.file:
             self.file.close()
             self.file = None
-            self.context = None
 
     @staticmethod
     def _match(elem, name) -> bool:
