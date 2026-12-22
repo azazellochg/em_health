@@ -40,7 +40,8 @@ Most of the logic is in SQL (`em_health/sql/`). Python is the CLI, the importer 
   files and the pgBackRest repository. Grafana backup/restore goes through `podman cp` and a
   temporary busybox container.
 - Postgres logs are `postgresql-%a.log` (one file per weekday, truncated on rotation), so at most 7 files.
-- The image build context is `docker/` (only the `Dockerfile`), so `docker/.dockerignore` is the one that applies.
+- The image is built from `em_health/docker/Dockerfile` with context `em_health/docker`. The Dockerfile copies nothing
+  from the context, so `em_health/docker/.dockerignore` excludes everything (`*`).
 
 ## Common commands
 ```bash
@@ -57,8 +58,8 @@ ruff check && mypy                                       # lint and type check (
 | Version | Edit only | Notes |
 |---|---|---|
 | App | `em_health/__init__.py` (`__version__`) | `pyproject.toml` and `docs/conf.py` read it. Add a `docs/changelog.rst` entry. |
-| Docker image tag | `em_health/docker/compose.yaml` (`timescaledb` image) | Independent of the app version. Bump it whenever `docker/Dockerfile` changes. The publish workflow refuses to overwrite an existing tag. |
-| Image components | `ARG` lines in `docker/Dockerfile` | `PG_IMAGE` (`postgres:<version>-<distro>@sha256:<digest>`, update tag and digest together), `TS_VERSIONS` (space-separated and quoted; all are built so old backups can be restored, the last one is the default), `TLK_VERSION`, `TDS_VERSION`. CI reads these lines with `sed` for the GHCR description, so keep the `ARG NAME=value` format. |
+| Docker image tag | `em_health/docker/compose.yaml` (`timescaledb` image) | Independent of the app version. Bump it whenever `em_health/docker/Dockerfile` changes. The publish workflow refuses to overwrite an existing tag. |
+| Image components | `ARG` lines in `em_health/docker/Dockerfile` | `PG_IMAGE` (`postgres:<version>-<distro>@sha256:<digest>`, update tag and digest together), `TS_VERSIONS` (space-separated and quoted; all are built so old backups can be restored, the last one is the default), `TLK_VERSION`, `TDS_VERSION`. CI reads these lines with `sed` for the GHCR description, so keep the `ARG NAME=value` format. |
 | DB schema | the highest `em_health/sql/migrations/NNN.sql` | `db_client.SCHEMA_VERSION`, `init-db.sh` and `reset-db.sh` all work it out from the file names. Every `PgClient` connection checks `public.schema_info` against it (only `migrate()` passes `check_schema=False`). |
 
 ## Schema changes
