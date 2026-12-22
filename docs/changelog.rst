@@ -11,7 +11,7 @@ Version 0.1a14
 * new commands: ``emhealth init`` (creates the settings with random passwords), ``emhealth compose`` (runs compose for the containers), ``emhealth passwd`` (replaces the generate-keys.sh and update-passwd.sh scripts)
 * Grafana reverse proxy settings moved from compose.yaml to ``config.env``
 * the database schema version is checked on every connection, also by the services. ``emhealth update`` restarts the services
-* ``em_health/instruments.json`` is renamed to ``instruments_example.json``. To upgrade a git clone: ``cp em_health/instruments.json ~/.config/emhealth/`` (create the folder first), ``git checkout em_health/instruments.json && git pull``, then ``emhealth init`` (copies ``docker/.env``), ``emhealth update``, run ``create-watcher`` and ``dev create-service`` again and restart the services
+* ``em_health/instruments.json`` is renamed to ``instruments_example.json``. To upgrade a git clone: ``git pull``, ``emhealth init`` (copies ``docker/.env`` and the example ``instruments.json``), ``emhealth update``, then run ``create-watcher`` and ``dev create-service`` again and restart the services
 * Python 3.10 is no longer supported (end of life)
 
 **Infrastructure**

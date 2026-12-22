@@ -26,7 +26,7 @@ Most of the logic is in SQL (`em_health/sql/`). Python is the CLI, the importer 
   Variables already in the process environment win over `--env-file`: reload `config.env` after changing it.
 - Only the CLI logs to `emhealth.log` (`setup_cli_logging`, weekly rotation). The systemd services
   (`python -m em_health.utils.watcher|system_stats`, units from `create-watcher`/`dev create-service`) log to the journal.
-- Python `>=3.10,<3.16`.
+- Python `>=3.11,<3.16`.
 
 ## Containers
 - `config.env` fills `${VAR}` in `compose.yaml`. No container gets the whole file: each service lists
