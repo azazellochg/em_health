@@ -28,20 +28,20 @@ Our suggestion is to setup a cron job on the host to periodically run full and i
     # Incremental backup Monday-Saturday at 02:00
     0 2 * * 1-6 /usr/bin/podman exec emhealth-db pgbackrest --stanza=main --type=incr backup >> $HOME/emhealth-backup.log 2>&1
 
-By default we keep 2 full backups and archive WAL continuously. See `docker/pgbackrest.conf` for details.
+By default we keep 2 full backups and archive WAL continuously. See `em_health/docker/pgbackrest.conf` for details.
 
 To test the point-in-time recovery (PITR):
 
 .. code-block::
 
-    cd em_health
-    podman-compose -f docker/compose.yaml down
+    emhealth compose down
     podman volume create emhealth_pgdata_restored
+    EMHEALTH_DOCKER=$(python -c "from em_health.config import DOCKER_DIR; print(DOCKER_DIR)")
     export BACKUP_DIR="..."
     podman run --rm \
         -v emhealth_pgdata_restored:/var/lib/postgresql/18/docker \
         -v "${BACKUP_DIR}:/backups" \
-        -v "$(pwd)/docker/pgbackrest.conf:/etc/pgbackrest.conf:ro" \
+        -v "${EMHEALTH_DOCKER}/pgbackrest.conf:/etc/pgbackrest.conf:ro" \
         --entrypoint pgbackrest \
         ghcr.io/azazellochg/timescaledb:0.1a11 \
         --stanza=main \
@@ -86,8 +86,8 @@ Updating
 
 Due to Timescale extension, updating the database might get complicated, we recommend the procedure below:
 
-1. Run `git pull origin master` from the installation folder. This will update the python package and current schema version
-2. Run `emhealth update`. For each database, this will try to:
+1. Upgrade the package: `pip install -U em_health` (or `git pull origin master` in a git clone). This will update the python package and current schema version
+2. Run `emhealth update` straight away, before any other `emhealth` command: the running containers keep using the SQL and Grafana files of the old package until the update recreates them. For each database, this will try to:
 
     * backup Grafana db
     * migrate the current tem/sem schemas to the latest version
@@ -98,6 +98,7 @@ Due to Timescale extension, updating the database might get complicated, we reco
     * upgrade Timescale and other extensions
     * re-run `emhealth dev create-stats` for pganalyze
     * create the statistics views that are new, changed or were dropped by a migration (`emhealth stats create all`)
+    * restart the importer and collector services if they are running
 
 Updating PostgreSQL from v17 to v18
 -----------------------------------

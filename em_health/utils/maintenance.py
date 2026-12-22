@@ -26,22 +26,23 @@
 
 import os
 import re
+import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 from packaging.version import Version
 
+from em_health.config import COMPOSE_FILE, ENV_FILE
+from em_health.db_client import SCHEMA_VERSION
 from em_health.utils.tools import logger, run_command
 
-MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / "sql" / "migrations"
-# Latest schema version = highest migrations/NNN.sql (same rule as docker/init-db.sh and reset-db.sh)
-SCHEMA_VERSION = max(int(p.stem) for p in MIGRATIONS_DIR.glob("[0-9][0-9][0-9].sql"))
 MANAGER = os.getenv("MANAGER_TYPE", "podman")
 
 if MANAGER not in ("docker", "podman"):
     raise RuntimeError(f"Unsupported MANAGER_TYPE '{MANAGER}', use 'docker' or 'podman'")
 
-COMPOSE = ["podman-compose"] if MANAGER == "podman" else ["docker", "compose"]
-COMPOSE_FILE = "compose.yaml"
+# podman-compose is a dependency: run it with this Python, so it's found also when the venv is not activated
+COMPOSE = [sys.executable, "-m", "podman_compose"] if MANAGER == "podman" else ["docker", "compose"]
 PG_CONTAINER = "emhealth-db"
 GRAFANA_CONTAINER = "emhealth-grafana"
 PG_EXEC = [MANAGER, "exec", PG_CONTAINER]
@@ -51,10 +52,9 @@ PG_BACKUP_RE = re.compile(r"pg_(?P<dbname>tem|sem)_(?P<pg_version>\d+)_(?P<ts_ve
 GRAFANA_BACKUP_RE = re.compile(r"grafana_\d{8}_\d{6}\.db")
 
 
-def chdir_docker_dir() -> None:
-    """Change working directory to em_health/docker."""
-    package_root = Path(__file__).resolve().parents[2] / "docker"
-    os.chdir(package_root)
+def compose_cmd(*args: str) -> list[str]:
+    """Compose command for the shipped compose.yaml with variables from config.env."""
+    return [*COMPOSE, "-f", str(COMPOSE_FILE), "--env-file", str(ENV_FILE), *args]
 
 
 def get_ts_version(dbname: str) -> str:
@@ -203,7 +203,7 @@ def update() -> None:
         print("EMHealth 0.1a6+ does not support PostgreSQL 17. "
               "Check documentation at https://em-health.readthedocs.io/latest/maintenance.html#updating-postgresql-from-v17-to-v18")
 
-    confirm = input("Have you run 'git pull' from the installation folder (y/n)?")
+    confirm = input("Have you upgraded EMHealth ('pip install -U em_health', or 'git pull' in a git clone) (y/n)?")
     if not confirm.lower().startswith("y"):
         print("Aborted.")
         return
@@ -218,12 +218,10 @@ def update() -> None:
     pg_backup_sem = backup("sem")
 
     # update containers
-    chdir_docker_dir()
-
     for cmd in [
-        [*COMPOSE, "-f", COMPOSE_FILE, "down", "-v"],
-        [*COMPOSE, "-f", COMPOSE_FILE, "pull"],
-        [*COMPOSE, "-f", COMPOSE_FILE, "up", "-d", "--wait"],
+        compose_cmd("down", "-v"),
+        compose_cmd("pull"),
+        compose_cmd("up", "-d", "--wait"),
         [MANAGER, "image", "prune", "-f"],
     ]:
         run_command(cmd)
@@ -252,6 +250,12 @@ def update() -> None:
     stats_func("tem", "create", ["all"])
     stats_func("sem", "create", ["all"])
 
+    # running services still use the old code: restart them (try-restart skips stopped ones)
+    try:
+        run_command(["systemctl", "--user", "try-restart", "emhealth-importer.service", "emhealth-collector.service"])
+    except (OSError, subprocess.CalledProcessError):
+        logger.warning("Could not restart the emhealth-importer and emhealth-collector services, restart them manually")
+
     logger.info("Finished updating")
 
 
@@ -261,7 +265,7 @@ def migrate(dbname: str):
     from em_health.db_manager import DatabaseManager as DBM
 
     try:
-        with DBM(dbname, username="postgres", password="POSTGRES_PASSWORD") as db:
+        with DBM(dbname, username="postgres", password="POSTGRES_PASSWORD", check_schema=False) as db:
             current_ver = db.run_query("SELECT version FROM public.schema_info", fetch="one")
             current_ver = current_ver[0]
             logger.info("Current schema version: %s", current_ver)
@@ -288,22 +292,9 @@ def migrate(dbname: str):
                 raise ValueError("Schema version is higher than expected")
 
     finally:
-        with DBM(dbname, username="postgres", password="POSTGRES_PASSWORD") as db:
+        with DBM(dbname, username="postgres", password="POSTGRES_PASSWORD", check_schema=False) as db:
             db.run_query("SELECT _timescaledb_functions.start_background_workers()")
             db.run_query("GRANT CONNECT ON DATABASE {dbname} TO PUBLIC", {"dbname": dbname})
-
-
-def check_db_schema():
-    """Check database schema vs app schema."""
-    from em_health.db_manager import DatabaseManager as DBM
-    for dbname, schema in [("tem", SCHEMA_VERSION), ("sem", SCHEMA_VERSION)]:
-        logger.info("Checking database %s schema version", dbname)
-        with DBM(dbname) as db:
-            current_ver = db.run_query("SELECT version FROM public.schema_info", fetch="one")
-            current_ver = current_ver[0]
-        if current_ver != schema:
-            raise Exception(f"Your actual {dbname} DB schema v{current_ver} does not match "
-                            f"application v{schema}\nRun 'emhealth db -d {dbname} migrate'")
 
 
 def main(action: str, dbname: str = "tem") -> None:

@@ -20,7 +20,7 @@ psql -v ON_ERROR_STOP=1 <<'EOSQL'
     GRANT pg_monitor, pg_read_server_files TO pganalyze;
 EOSQL
 
-# Latest schema version = highest /sql/migrations/NNN.sql (same rule as em_health/utils/maintenance.py)
+# Latest schema version = highest /sql/migrations/NNN.sql (same rule as em_health/db_client.py)
 schema_version=$(ls /sql/migrations | awk -F. '/^[0-9][0-9][0-9]\.sql$/ { v = $1 + 0; if (v > max) max = v } END { if (max) print max }')
 if [ -z "$schema_version" ]; then
   echo "Error: no migrations found in /sql/migrations" >&2

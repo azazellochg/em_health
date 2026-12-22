@@ -33,10 +33,14 @@ from typing import Literal, Any
 import psycopg
 from psycopg import sql
 
+from em_health.config import SQL_DIR
 from em_health.utils.tools import logger, PG_LOG_LEVELS
 
 # psql-style quoted variable, e.g. :'var_data_chunk_size'
 SQL_VARIABLE_RE = re.compile(r":'(var_\w+)'")
+# Latest schema version = highest migrations/NNN.sql (same rule as init-db.sh and reset-db.sh)
+SCHEMA_VERSION = max(int(p.stem) for p in (SQL_DIR / "migrations").glob("[0-9][0-9][0-9].sql"))
+
 
 class BaseDBClient(ABC):
     """Abstract base class for a database client."""
@@ -52,6 +56,8 @@ class BaseDBClient(ABC):
             self.username = "emhealth"
             self.password = os.getenv("POSTGRES_EMHEALTH_PASSWORD")
         self.port = default_port
+        # only migrate() connects to a database with another schema version
+        self.check_schema = kwargs.get("check_schema", True)
         self._conn: psycopg.Connection | None = None
         self._cur: psycopg.Cursor | None = None
 
@@ -95,10 +101,7 @@ class BaseDBClient(ABC):
         :param target: Relative path to the target file (e.g. "folder1/folder2/file.sql").
         :return: Absolute Path object.
         """
-        base_dir = Path(__file__).parent / "sql"
-        target_path = Path(target)
-
-        return (base_dir / target_path).resolve()
+        return (SQL_DIR / Path(target)).resolve()
 
 
 class PgClient(BaseDBClient):
@@ -127,6 +130,18 @@ class PgClient(BaseDBClient):
         self._cur = self._conn.cursor()
         logger.info("Connected to PostgreSQL %s@%s: database %s",
                     self.username, self.host, self.db_name)
+        if self.check_schema:
+            self.check_schema_version()
+
+    def check_schema_version(self) -> None:
+        """ Stop if the database schema version differs from the application one. """
+        db_ver = self.run_query("SELECT version FROM public.schema_info", fetch="one")[0]
+        if db_ver < SCHEMA_VERSION:
+            raise RuntimeError(f"Database {self.db_name} schema v{db_ver} is older than the application "
+                               f"schema v{SCHEMA_VERSION}. Run 'emhealth update'")
+        if db_ver > SCHEMA_VERSION:
+            raise RuntimeError(f"Database {self.db_name} schema v{db_ver} is newer than the application "
+                               f"schema v{SCHEMA_VERSION}. Upgrade EMHealth: 'pip install -U em_health'")
 
     def execute_file(self,
                      fn,

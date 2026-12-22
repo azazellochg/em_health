@@ -4,7 +4,7 @@ Advanced Setup
 Instruments Configuration
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-`instruments.json` file provides main configuration for the microscopes.
+`instruments.json` file in the configuration folder (`~/.config/emhealth`, or **EMHEALTH_CONFIG** if set) provides main configuration for the microscopes. ``emhealth init`` creates it from an example.
 
 .. code-block:: json
 
@@ -31,7 +31,7 @@ Instruments Configuration
 Security Configuration
 ^^^^^^^^^^^^^^^^^^^^^^
 
-.. important:: While we provide example placeholder passwords and keys in the `docker/.env_example` file, you should NEVER start EMHealth using these defaults.
+All settings are in `config.env` in the configuration folder. ``emhealth init`` creates it with new random passwords and keys.
 
 - DB accounts:
 
@@ -47,29 +47,23 @@ Security Configuration
 
 - GRAFANA_RENDER_TOKEN is required for secure connection between the image renderer service and Grafana.
 
-We provide a couple of scripts to simplify credentials configuration. The one below generates secure passwords and secrets and can update `docker/.env` values:
+To change the passwords of a running installation, edit them in `config.env` and run:
 
 .. code-block:: bash
 
-    sh em_health/utils/generate-keys.sh
+    emhealth passwd
 
-To use the new values from `docker/.env`, run:
-
-.. code-block:: bash
-
-    sh em_health/utils/update-passwd.sh
-
-.. note:: To run `generate-keys.sh` script you need to have OpenSSL installed
+``emhealth passwd --generate`` writes new random passwords and keys to `config.env` first (the old file is kept as `config.env.old`).
 
 Setup Grafana behind reverse proxy
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-If you have a reverse proxy (e.g. Nginx) in front of Grafana that exposes it through a sub-path, edit Grafana env vars in `docker/compose.yaml`:
+If you have a reverse proxy (e.g. Nginx) in front of Grafana that exposes it through a sub-path, set these variables in `config.env` and run ``emhealth compose up -d``:
 
 .. code-block:: bash
 
-      GF_SERVER_ROOT_URL: http://my-server/emhealth
-      GF_SERVER_SERVE_FROM_SUB_PATH: true
+    GRAFANA_ROOT_URL=http://my-server/emhealth
+    GRAFANA_SERVE_FROM_SUB_PATH=true
 
 Creating a Windows Task
 ^^^^^^^^^^^^^^^^^^^^^^^

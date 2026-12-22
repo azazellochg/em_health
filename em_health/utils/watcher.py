@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from watchdog.observers.polling import PollingObserver
 from watchdog.events import PatternMatchingEventHandler
 
+from em_health.config import INSTRUMENTS_FILE
 from em_health.utils.import_xml import main as import_main
 from em_health.utils.tools import logger, setup_service_logging
 
@@ -55,7 +56,7 @@ class FileWatcher:
         """
         self.path = path
         self.json_fn = json_fn
-        # An explicit -t wins over WATCH_INTERVAL (the systemd unit loads docker/.env)
+        # An explicit -t wins over WATCH_INTERVAL (the systemd unit loads config.env)
         self.interval = interval if interval is not None else int(os.getenv("WATCH_INTERVAL", "300"))
         if self.interval <= 0:
             raise ValueError(f"Polling interval must be positive, got {self.interval}")
@@ -217,12 +218,6 @@ def main():
         help="Target directory with XML data files",
     )
     parser.add_argument(
-        "-s",
-        dest="settings",
-        required=True,
-        help="Path to instruments.json with metadata",
-    )
-    parser.add_argument(
         "-t",
         dest="interval",
         type=int,
@@ -233,7 +228,7 @@ def main():
     args = parser.parse_args()
 
     input_path = os.path.abspath(args.input)
-    json_fn = os.path.abspath(args.settings)
+    json_fn = str(INSTRUMENTS_FILE)
 
     if not os.path.isdir(input_path):
         logger.error("Invalid directory: %s", input_path)

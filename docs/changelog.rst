@@ -4,6 +4,15 @@ Changelog
 Version 0.1a14
 ^^^^^^^^^^^^^^
 
+**Installation**
+
+* EMHealth can be installed with ``pip install em_health``, a git clone is only needed for development
+* settings are in ``~/.config/emhealth`` (or **EMHEALTH_CONFIG**): ``config.env`` (was ``docker/.env``), ``instruments.json`` and ``emhealth.log`` (rotated weekly). The ``-s`` option is removed
+* new commands: ``emhealth init`` (creates the settings with random passwords), ``emhealth compose`` (runs compose for the containers), ``emhealth passwd`` (replaces the generate-keys.sh and update-passwd.sh scripts)
+* Grafana reverse proxy settings moved from compose.yaml to ``config.env``
+* the database schema version is checked on every connection, also by the services. ``emhealth update`` restarts the services
+* ``em_health/instruments.json`` is renamed to ``instruments_example.json``. To upgrade a git clone: ``cp em_health/instruments.json ~/.config/emhealth/`` (create the folder first), ``git checkout em_health/instruments.json && git pull``, then ``emhealth init`` (copies ``docker/.env``), ``emhealth update``, run ``create-watcher`` and ``dev create-service`` again and restart the services
+
 **Infrastructure**
 
 * migration 016: import accepts parameters without an EventName; the instrument ``template`` column is dropped (dashboards tell instruments apart by their parameters, instruments.json no longer needs ``template``)

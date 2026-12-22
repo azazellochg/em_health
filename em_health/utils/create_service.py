@@ -28,31 +28,26 @@ import os
 import sys
 from pathlib import Path
 
+from em_health.config import CONFIG_DIR, ENV_FILE
 
-def main(script_fn: str,
+
+def main(module: str,
          service_name: str,
          desc: str,
          restart: int = 10,
          **kwargs):
     """ Create systemd unit file for the current user.
-    :param script_fn: Python script to run
+    :param module: Python module to run (python -m)
     :param service_name: output systemd service name
     :param desc: service description
     :param restart: restart service every N seconds
-    :param kwargs: custom arguments for script_fn
+    :param kwargs: custom arguments for the module
     """
-    script_path = Path(__file__).resolve()
-    project_dir = script_path.parents[2]
-    env_file = project_dir / "docker" / ".env"
-    script = script_path.parent / script_fn
     python_path = Path(sys.executable)
     systemd_dir = Path.home() / ".config" / "systemd" / "user"
     service_file = systemd_dir / f"{service_name}.service"
     kwargs = {k: v for k, v in kwargs.items() if v is not None}  # unset options are left out
-    if kwargs:
-        opts = ' '.join([f"-{k} {v}" for k, v in kwargs.items()])
-    else:
-        opts = None
+    opts = ' '.join([f"-{k} {v}" for k, v in kwargs.items()])
 
     systemd_dir.mkdir(parents=True, exist_ok=True)
     content = f"""
@@ -62,9 +57,10 @@ After=network.target
 
 [Service]
 Type=simple
-EnvironmentFile={env_file}
-ExecStart="{python_path}" "{script}" {opts}
-WorkingDirectory={project_dir}
+Environment="EMHEALTH_CONFIG={CONFIG_DIR}"
+EnvironmentFile={ENV_FILE}
+ExecStart="{python_path}" -m {module} {opts}
+WorkingDirectory={CONFIG_DIR}
 
 Restart=on-failure
 RestartSec={restart}

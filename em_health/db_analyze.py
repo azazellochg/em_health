@@ -38,9 +38,9 @@ class DatabaseAnalyzer(DatabaseManager):
     """
     def get_settings(self) -> dict[str, str]:
         """ SQL variables for the pganalyze files, checked before running any DDL,
-        so a bad .env value gives a clear error. """
+        so a bad config.env value gives a clear error. """
         settings = {
-            # SQL variable: (.env name, value)
+            # SQL variable: (config.env name, value)
             "var_pgstats_chunk_size": ("TBL_STATS_CHUNK_SIZE", os.getenv("TBL_STATS_CHUNK_SIZE", "1 week")),
             "var_pgstats_retention": ("TBL_STATS_RETENTION", os.getenv("TBL_STATS_RETENTION", "3 months")),
         }

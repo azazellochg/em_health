@@ -25,6 +25,7 @@
 # **************************************************************************
 
 import logging
+import logging.handlers
 import os
 import time
 from functools import wraps
@@ -70,19 +71,21 @@ fmt = PrefixFormatter(
     datefmt='%d-%m-%Y %H:%M:%S'
 )
 
-LOG_FILE = Path(__file__).resolve().parents[2] / "emhealth.log"
-file_handler = logging.FileHandler(LOG_FILE, mode="a", encoding="utf-8")
-file_handler.setLevel(logging.DEBUG)
-file_handler.setFormatter(fmt)
-
 stream_handler = logging.StreamHandler()
 stream_handler.setLevel(logging.INFO)
 stream_handler.setFormatter(fmt)
 
 logger.setLevel(logging.DEBUG if DEBUG else logging.INFO)
 logger.handlers = []  # Clear any existing handlers
-logger.addHandler(file_handler)
 logger.addHandler(stream_handler)
+
+
+def setup_cli_logging(log_file: Path):
+    """ For the CLI: also log to a file in the config dir, rotated every Monday (4 old weeks kept). """
+    file_handler = logging.handlers.TimedRotatingFileHandler(log_file, when="W0", backupCount=4, encoding="utf-8")
+    file_handler.setLevel(logging.DEBUG)
+    file_handler.setFormatter(fmt)
+    logger.addHandler(file_handler)
 
 
 def setup_service_logging():

@@ -10,20 +10,75 @@ This section describes ``EMHealth`` commands available through the command-line 
 Main Tasks
 ----------
 
-Importing Data
-~~~~~~~~~~~~~~
+Configuration
+~~~~~~~~~~~~~
 
 Description
 ^^^^^^^^^^^
 
-Import health monitor data from XML file. Compressed files (\*.xml.gz) are also supported.
+Create the configuration folder `~/.config/emhealth` (or the folder set in **EMHEALTH_CONFIG**) with `config.env`
+(settings, new random passwords) and `instruments.json` (example). Existing files are not changed. All commands read these files,
+and `emhealth.log` is written to the same folder.
 
 Syntax
 ^^^^^^
 
 .. code-block::
 
-    emhealth import -i /path/to/file.xml.gz -s em_health/instruments.json
+    emhealth init
+
+----
+
+Containers
+~~~~~~~~~~
+
+Description
+^^^^^^^^^^^
+
+Run `podman-compose` or `docker compose` (depending on **MANAGER_TYPE**) for the EMHealth containers, with the variables from `config.env`.
+All arguments are passed on, e.g. `up -d`, `down`, `ps` or `logs`.
+
+Syntax
+^^^^^^
+
+.. code-block::
+
+    emhealth compose up -d
+
+----
+
+Passwords
+~~~~~~~~~
+
+Description
+^^^^^^^^^^^
+
+Apply the passwords from `config.env` to the database and Grafana, then recreate the containers. With `--generate`, new random
+passwords and keys are written to `config.env` first (the old file is kept as `config.env.old`). The containers must be running.
+
+Syntax
+^^^^^^
+
+.. code-block::
+
+    emhealth passwd [--generate]
+
+----
+
+Importing Data
+~~~~~~~~~~~~~~
+
+Description
+^^^^^^^^^^^
+
+Import health monitor data from XML file. Compressed files (\*.xml.gz) are also supported. Instruments are read from `instruments.json` in the configuration folder.
+
+Syntax
+^^^^^^
+
+.. code-block::
+
+    emhealth import -i /path/to/file.xml.gz
 
 ----
 
@@ -41,7 +96,7 @@ Syntax
 
 .. code-block::
 
-    emhealth create-task [-e "C:\Program Files (x86)\Thermo Scientific Health Monitor\HealthMonitorCmd.exe"] -s em_health/instruments.json
+    emhealth create-task [-e "C:\Program Files (x86)\Thermo Scientific Health Monitor\HealthMonitorCmd.exe"]
 
 ----
 
@@ -59,7 +114,7 @@ Syntax
 
 .. code-block::
 
-    emhealth create-watcher -i /path/to/xml/dir -s em_health/instruments.json [-t 300]
+    emhealth create-watcher -i /path/to/xml/dir [-t 300]
 
 ----
 
@@ -69,7 +124,7 @@ Update EMHealth
 Description
 ^^^^^^^^^^^
 
-Make sure to run `git pull origin master` from the installation folder before running this command. The update command below will migrate the databases schema to the latest
+Upgrade the package first (`pip install -U em_health`, or `git pull` in a git clone), then run this command straight away: the containers keep using the old SQL and Grafana files until it recreates them. The update command below will migrate the databases schema to the latest
 version, update container images and create the statistics views that are new, changed or were dropped by a migration.
 
 Syntax
@@ -254,8 +309,8 @@ Import Alarms
 
 Universal Error Codes (UECs) or Alarms from an instrument are stored (from TEM server 6.2) in a database separate from Health Monitor events and
 can be typically displayed with UEC Viewer. If you have the credentials to access the MSSQL server on MPC,
-you can import UECs from MSSQL into ``EMHealth`` database. To make it work, MSSQL_USER and MSSQL_PASSWORD (in the `docker/.env`) have to be defined,
-as well as the *server* field with IP address for each instrument in the `instruments.json`. UECs only exist for TEM instruments.
+you can import UECs from MSSQL into ``EMHealth`` database. To make it work, MSSQL_USER and MSSQL_PASSWORD (in `config.env`) have to be defined,
+as well as the *server* field with IP address for each instrument in `instruments.json`. UECs only exist for TEM instruments.
 
 .. code-block::
 
