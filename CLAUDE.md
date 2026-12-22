@@ -5,16 +5,31 @@ imported into TimescaleDB (`tem` and `sem` databases) and shown in provisioned G
 Most of the logic is in SQL (`em_health/sql/`). Python is the CLI, the importer and maintenance tooling.
 
 ## Environment
-- Linux only. The supported install is `pip install -e .` from a git clone. Code finds
-  `docker/.env`, `docker/compose.yaml` and `emhealth.log` relative to the repo root,
-  so a non-editable install from PyPI won't run.
-- `docker/.env` (copied from `docker/.env_example`) is required. `emhealth` stops if it's missing.
+- Linux only. Users install with `pip install em_health`, developers with `pip install -e .` from a git
+  clone. Both must work: never find files relative to the repo root. All paths are in `em_health/config.py`.
+- Site files (edited by the user) are in the config dir `$EMHEALTH_CONFIG` (default `~/.config/emhealth`):
+  `config.env`, `instruments.json` and `emhealth.log`. `emhealth init` creates them from
+  `em_health/docker/config_example.env` (with random passwords) and `em_health/instruments_example.json`
+  (a git clone's old `docker/.env` is copied instead of the example).
+  Every command except `init` stops if `config.env` is missing. There's no `-s` option.
+- Shipped files are package data: `em_health/sql/` and the runtime stack in `em_health/docker/`
+  (`compose.yaml`, init/reset scripts, pgbackrest.conf, Grafana provisioning). A new file there must match
+  `package-data` in `pyproject.toml` (globs skip dotfiles: list them explicitly). Check a release with
+  `python -m build` (wheel built from the sdist) against `git ls-files em_health`.
+- Users never edit shipped files (pip upgrades replace them): new settings go into `config.env` as
+  `${VAR:-default}` in `compose.yaml`.
+- Containers mount files from the installed package. A pip upgrade replaces that folder, so running containers
+  see stale mounts until `emhealth update` recreates them.
 - Container manager is `MANAGER_TYPE` (`podman` by default, or `docker`). Containers are
   `emhealth-db`, `emhealth-grafana` and `emhealth-renderer`. Compose mounts `em_health/sql` at `/sql`.
+  Run compose only through `emhealth compose ...` / `maintenance.compose_cmd()`, which add `-f` and `--env-file`.
+  Variables already in the process environment win over `--env-file`: reload `config.env` after changing it.
+- Only the CLI logs to `emhealth.log` (`setup_cli_logging`, weekly rotation). The systemd services
+  (`python -m em_health.utils.watcher|system_stats`, units from `create-watcher`/`dev create-service`) log to the journal.
 - Python `>=3.10,<3.16`.
 
 ## Containers
-- `docker/.env` fills `${VAR}` in `compose.yaml`. No container gets the whole file: each service lists
+- `config.env` fills `${VAR}` in `compose.yaml`. No container gets the whole file: each service lists
   only the variables it uses under `environment:`. If `init-db.sh` or `reset-db.sh` needs a new
   variable, add it to the `timescaledb` service too. `reset-db.sh` runs later through `exec`, so it
   only sees what the container was started with.
@@ -25,12 +40,13 @@ Most of the logic is in SQL (`em_health/sql/`). Python is the CLI, the importer 
   files and the pgBackRest repository. Grafana backup/restore goes through `podman cp` and a
   temporary busybox container.
 - Postgres logs are `postgresql-%a.log` (one file per weekday, truncated on rotation), so at most 7 files.
-- The image build context is `docker/`, so `docker/.dockerignore` is the one that applies.
+- The image build context is `docker/` (only the `Dockerfile`), so `docker/.dockerignore` is the one that applies.
 
 ## Common commands
 ```bash
-podman-compose -f docker/compose.yaml up -d             # or: docker compose -f docker/compose.yaml up -d
-emhealth import -i file.xml.gz -s em_health/instruments.json
+emhealth init                                            # create config.env and instruments.json
+emhealth compose up -d                                   # any compose arguments
+emhealth import -i file.xml.gz
 emhealth db -d tem migrate                               # apply pending migrations/NNN.sql
 emhealth stats -d tem create all                         # create missing caggs/mviews/views and their jobs
 emhealth test                                            # see Testing below
@@ -41,9 +57,9 @@ ruff check && mypy                                       # lint and type check (
 | Version | Edit only | Notes |
 |---|---|---|
 | App | `em_health/__init__.py` (`__version__`) | `pyproject.toml` and `docs/conf.py` read it. Add a `docs/changelog.rst` entry. |
-| Docker image tag | `docker/compose.yaml` (`timescaledb` image) | Independent of the app version. Bump it whenever `docker/Dockerfile` changes. The publish workflow refuses to overwrite an existing tag. |
+| Docker image tag | `em_health/docker/compose.yaml` (`timescaledb` image) | Independent of the app version. Bump it whenever `docker/Dockerfile` changes. The publish workflow refuses to overwrite an existing tag. |
 | Image components | `ARG` lines in `docker/Dockerfile` | `PG_IMAGE` (`postgres:<version>-<distro>@sha256:<digest>`, update tag and digest together), `TS_VERSIONS` (space-separated and quoted; all are built so old backups can be restored, the last one is the default), `TLK_VERSION`, `TDS_VERSION`. CI reads these lines with `sed` for the GHCR description, so keep the `ARG NAME=value` format. |
-| DB schema | the highest `em_health/sql/migrations/NNN.sql` | `maintenance.SCHEMA_VERSION`, `init-db.sh` and `reset-db.sh` all work it out from the file names. |
+| DB schema | the highest `em_health/sql/migrations/NNN.sql` | `db_client.SCHEMA_VERSION`, `init-db.sh` and `reset-db.sh` all work it out from the file names. Every `PgClient` connection checks `public.schema_info` against it (only `migrate()` passes `check_schema=False`). |
 
 ## Schema changes
 - Add a new `em_health/sql/migrations/NNN.sql` (3 digits). Follow the existing files: check
@@ -129,7 +145,7 @@ ruff check && mypy                                       # lint and type check (
   Pass import watermarks as values, not subqueries on local tables, so the filter runs on the microscope.
 
 ## Grafana dashboard SQL
-- Dashboards are v2 JSON in `docker/grafana/provisioning/dashboards/{TEM,SEM}/{Fleet,System,Modules}`; queries are
+- Dashboards are v2 JSON in `em_health/docker/grafana/provisioning/dashboards/{TEM,SEM}/{Fleet,System,Modules}`; queries are
   `rawSql` strings. Edit them by replacing the JSON-encoded string, not by re-serializing the file. The number at
   the end of the file name (export time) changes when a dashboard is re-exported: find files by title, not by name.
 - Datasources: TEM queries set no datasource and use the default `tem` one. SEM queries use the hidden
@@ -156,6 +172,6 @@ ruff check && mypy                                       # lint and type check (
 - pgTAP tests are in `em_health/sql/tests/pgtap/`. CI runs no tests.
 
 ## CI
-- `publish_and_tag.yml`: every push to `master` builds an sdist, publishes it to PyPI and tags `v<version>`.
+- `publish_and_tag.yml`: every push to `master` builds the sdist and the wheel, publishes them to PyPI and tags `v<version>`.
   Bump `__version__` before merging to master.
 - `docker-publish.yml` (run manually) builds the image and pushes it to GHCR under the `compose.yaml` tag and `latest`.
